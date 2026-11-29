@@ -204,8 +204,9 @@ static class AppSearch {
 }
 sealed class PinnedApp {
  public string Path,Target;
- public string Name{get{return System.IO.Path.GetFileNameWithoutExtension(Path);}}
+ public string Name{get{return RensGroups.NiceName(Path);}}   // RensGroups: also names websites and folders
  public PinnedApp(string path){Path=path;Target=path;
+  if(RensGroups.IsWeb(path)||RensGroups.IsFolder(path)){Target="";return;}   // RensGroups: a link has no program file to match windows against
   if(System.IO.Path.GetExtension(path).Equals(".lnk",StringComparison.OrdinalIgnoreCase)){
    object shell=null,shortcut=null;
    try{Type t=Type.GetTypeFromProgID("WScript.Shell");shell=Activator.CreateInstance(t);
@@ -219,7 +220,7 @@ sealed class PinnedApp {
  [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern int SHParseDisplayName(string name,IntPtr context,out IntPtr pidl,uint flags,IntPtr attributes);
  [DllImport("shell32.dll",EntryPoint="SHGetFileInfoW")]static extern IntPtr SHGetFileInfoPidl(IntPtr pidl,uint attrs,ref INFO info,uint size,uint flags);
  [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
- public Bitmap GetIcon(){INFO i=new INFO();IntPtr pidl=IntPtr.Zero;try{if(Path.StartsWith("shell:",StringComparison.OrdinalIgnoreCase)&&SHParseDisplayName(Path,IntPtr.Zero,out pidl,0,IntPtr.Zero)==0)SHGetFileInfoPidl(pidl,0,ref i,(uint)Marshal.SizeOf(i),0x108);else SHGetFileInfo(Path,0,ref i,(uint)Marshal.SizeOf(i),0x100);if(i.Icon!=IntPtr.Zero)return Icon.FromHandle(i.Icon).ToBitmap();}catch{}finally{if(i.Icon!=IntPtr.Zero)DestroyIcon(i.Icon);if(pidl!=IntPtr.Zero)Marshal.FreeCoTaskMem(pidl);}return SystemIcons.Application.ToBitmap();}
+ public Bitmap GetIcon(){if(RensGroups.IsWeb(Path))return RensGroups.WebIcon();INFO i=new INFO();IntPtr pidl=IntPtr.Zero;try{if(Path.StartsWith("shell:",StringComparison.OrdinalIgnoreCase)&&SHParseDisplayName(Path,IntPtr.Zero,out pidl,0,IntPtr.Zero)==0)SHGetFileInfoPidl(pidl,0,ref i,(uint)Marshal.SizeOf(i),0x108);else SHGetFileInfo(Path,0,ref i,(uint)Marshal.SizeOf(i),0x100);if(i.Icon!=IntPtr.Zero)return Icon.FromHandle(i.Icon).ToBitmap();}catch{}finally{if(i.Icon!=IntPtr.Zero)DestroyIcon(i.Icon);if(pidl!=IntPtr.Zero)Marshal.FreeCoTaskMem(pidl);}return SystemIcons.Application.ToBitmap();}
  public static string WindowPath(IntPtr h){try{uint pid;Native.GetWindowThreadProcessId(h,out pid);using(Process p=Process.GetProcessById((int)pid))return p.MainModule.FileName;}catch{return "";}}
 }
 sealed class AppGroup {
@@ -246,7 +247,7 @@ sealed class GroupEditor:Form {
  readonly ImageList appIcons=new ImageList{ImageSize=new Size(32,32),ColorDepth=ColorDepth.Depth32Bit};
  readonly List<Bitmap> iconImages=new List<Bitmap>();readonly Label selection=new Label();
  int selectedIconStyle;readonly List<Button> shapeButtons=new List<Button>();readonly PictureBox iconPreview=new PictureBox();Color iconColor;
- readonly List<PinnedApp> candidates=new List<PinnedApp>();public AppGroup Result;
+ readonly List<PinnedApp> candidates=new List<PinnedApp>();public AppGroup Result;public bool UngroupRequested;
  public GroupEditor(AppGroup group){
   SuspendLayout();Text=group==null?"Create app group":"Edit app group";Icon=AppIdentity.Icon;ClientSize=new Size(560,600);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(22,26,33);ForeColor=Color.FromArgb(238,244,251);
   Controls.Add(new Label{Text=group==null?"Your apps, together":"Make this group yours",Location=new Point(24,20),Size=new Size(512,40),Font=new Font("Segoe UI Semibold",20)});
@@ -267,7 +268,12 @@ sealed class GroupEditor:Form {
   foreach(IntPtr h in Native.Windows(Process.GetCurrentProcess().Id)){string p=PinnedApp.WindowPath(h);if(!String.IsNullOrEmpty(p))all=all.Concat(new[]{new PinnedApp(p)});}
   foreach(PinnedApp app in all)AddCandidate(app,group!=null&&group.Apps.Any(a=>Same(a.Path,app.Path)));
   selection.Text="CHOOSE APPS   ·   "+list.CheckedItems.Count+" selected";
-  Button browse=new Button{Text="+ Add apps...",Location=new Point(26,542),Size=new Size(142,38)};
+  Button browse=new Button{Text="+ Apps",AccessibleName="Add apps to this group",Location=new Point(26,542),Size=new Size(80,38)};
+  // RensGroups: a group can also hold websites and folders.
+  Button addSite=new Button{Text="+ Website",AccessibleName="Add a website to this group",Location=new Point(110,542),Size=new Size(88,38)};
+  addSite.Click+=delegate{string address=RensGroups.AskForWebsite(this);if(address!=null)AddCandidate(new PinnedApp(address),true);};Controls.Add(addSite);
+  Button addFolder=new Button{Text="+ Folder",AccessibleName="Add a folder to this group",Location=new Point(202,542),Size=new Size(76,38)};
+  addFolder.Click+=delegate{using(FolderBrowserDialog d=new FolderBrowserDialog{Description="Add a folder to this group",ShowNewFolderButton=false})if(d.ShowDialog(this)==DialogResult.OK)AddCandidate(new PinnedApp(d.SelectedPath),true);};Controls.Add(addFolder);
   browse.Click+=delegate{using(OpenFileDialog d=new OpenFileDialog{Title="Add apps to group",Filter="Programs and shortcuts|*.exe;*.lnk",DereferenceLinks=false,Multiselect=true})if(d.ShowDialog(this)==DialogResult.OK)foreach(string path in d.FileNames)AddCandidate(new PinnedApp(path),true);};Controls.Add(browse);
   Button save=new Button{Text="Save group",Location=new Point(400,542),Size=new Size(134,38)};
   save.Click+=delegate{
@@ -276,8 +282,9 @@ sealed class GroupEditor:Form {
    Result=new AppGroup{Name=title,IconStyle=selectedIconStyle,IconColor=iconColor};foreach(int i in list.CheckedIndices)Result.Apps.Add(candidates[i]);DialogResult=DialogResult.OK;Close();
   };Controls.Add(save);AcceptButton=save;
   Button cancel=new Button{Text="Cancel",Location=new Point(282,542),Size=new Size(106,38),DialogResult=DialogResult.Cancel};Controls.Add(cancel);CancelButton=cancel;
-  foreach(Button button in new[]{browse,cancel,save}){button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderSize=0;button.BackColor=Color.FromArgb(39,50,65);button.ForeColor=ForeColor;button.Cursor=Cursors.Hand;}
+  foreach(Button button in new[]{browse,addSite,addFolder,cancel,save}){button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderSize=0;button.BackColor=Color.FromArgb(39,50,65);button.ForeColor=ForeColor;button.Cursor=Cursors.Hand;}
   save.BackColor=Color.FromArgb(112,196,248);save.ForeColor=Color.FromArgb(15,31,44);
+  if(group!=null){ClientSize=new Size(560,655);Button ungroup=new Button{Text="Ungroup apps",Location=new Point(26,600),Size=new Size(150,34),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(39,50,65),ForeColor=ForeColor};ungroup.FlatAppearance.BorderSize=0;ungroup.Click+=delegate{UngroupRequested=true;DialogResult=DialogResult.OK;Close();};Controls.Add(ungroup);Controls.Add(new Label{Text="Remove this group; keep its apps pinned.",Location=new Point(190,600),Size=new Size(344,38),ForeColor=Color.FromArgb(152,165,183)});}
   cancel.Click+=delegate{DialogResult=DialogResult.Cancel;Close();};
   AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ResumeLayout(true);
  }
@@ -291,6 +298,9 @@ static class Preferences {
  public static readonly Color DefaultTint=Color.FromArgb(28,30,36);
  public static Color BackgroundTint=DefaultTint;
  public static bool AppsAtEnd;
+ // RensGroups: windows of the same program share one button. On unless stacking.txt says "off".
+ public static bool StackWindows=true;
+ public static void SaveStacking(){Directory.CreateDirectory(Folder);File.WriteAllText(Path.Combine(Folder,"stacking.txt"),StackWindows?"on":"off");}
  public static readonly List<PinnedApp> Pins=new List<PinnedApp>();
  public static readonly List<AppGroup> Groups=new List<AppGroup>();
  static string Encode(string s){return Convert.ToBase64String(Encoding.UTF8.GetBytes(s));}
@@ -302,6 +312,7 @@ static class Preferences {
   Groups.Clear();string groups=Path.Combine(Folder,"groups.txt");if(File.Exists(groups))foreach(string line in File.ReadAllLines(groups))try{string[] fields=line.Split('|');AppGroup g=new AppGroup{Name=Decode(fields[0])};foreach(string p in fields.Skip(1)){if(p.StartsWith("@"))g.LastSelected=Decode(p.Substring(1));else g.Apps.Add(new PinnedApp(Decode(p)));}Groups.Add(g);}catch{}
   string icons=Path.Combine(Folder,"group-icons.txt");if(File.Exists(icons))foreach(string line in File.ReadAllLines(icons))try{string[] fields=line.Split('|');int style,rgb;if(fields.Length!=3||!Int32.TryParse(fields[1],out style)||style<0||style>4||fields[2].Length!=6||!Int32.TryParse(fields[2],System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out rgb))continue;AppGroup group=Groups.FirstOrDefault(g=>g.Name==Decode(fields[0]));if(group!=null){group.IconStyle=style;group.IconColor=Color.FromArgb(255,(rgb>>16)&255,(rgb>>8)&255,rgb&255);}}catch(FormatException){}
   string alignment=Path.Combine(Folder,"alignment.txt");AppsAtEnd=File.Exists(alignment)&&File.ReadAllText(alignment).Trim()=="end";
+  string stacking=Path.Combine(Folder,"stacking.txt");StackWindows=!(File.Exists(stacking)&&File.ReadAllText(stacking).Trim()=="off");
   string opacity=Path.Combine(Folder,"opacity.txt");if(File.Exists(opacity)&&Int32.TryParse(File.ReadAllText(opacity),out n))OpacityPercent=Math.Max(35,Math.Min(100,n));
   BackgroundTint=DefaultTint;string tint=Path.Combine(Folder,"tint.txt");
   if(File.Exists(tint)){string hex=File.ReadAllText(tint).Trim();if(hex.Length==6&&Int32.TryParse(hex,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out n))BackgroundTint=Color.FromArgb(255,(n>>16)&255,(n>>8)&255,n&255);}
@@ -475,6 +486,7 @@ sealed class Session:IDisposable {
 }
 class WindowButton:Button {
  public IntPtr Target;public Bitmap AppIcon;public bool Active,Vertical;
+ public int Count;   // RensGroups: how many windows this button stands for (drawn when 2 or more)
  public WindowButton(IntPtr target){
   Target=target;AppIcon=Native.WindowIcon(target);FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Margin=new Padding(3);TabStop=true;
  }
@@ -488,6 +500,7 @@ class WindowButton:Button {
    if(Vertical)g.DrawLine(p,2,(Height-len)/2,2,(Height+len)/2);
    else g.DrawLine(p,(Width-len)/2,Height-3,(Width+len)/2,Height-3);
   }
+  RensGroups.DrawCount(g,this,Count);
   if(Focused)ControlPaint.DrawFocusRectangle(g,new Rectangle(2,2,Width-4,Height-4),Color.LightGray,BackColor);
  }
  protected override void Dispose(bool d){if(d&&AppIcon!=null)AppIcon.Dispose();base.Dispose(d);}
@@ -637,6 +650,9 @@ sealed class Bar:Form {
  readonly Dictionary<IntPtr,WindowButton> windowButtons=new Dictionary<IntPtr,WindowButton>();
  readonly Dictionary<PinnedApp,WindowButton> pinButtons=new Dictionary<PinnedApp,WindowButton>();
  readonly Dictionary<AppGroup,GroupButton> groupButtons=new Dictionary<AppGroup,GroupButton>();
+ // RensGroups: one button per program that has 2+ loose windows, and the windows behind any button.
+ readonly Dictionary<string,WindowButton> stackButtons=new Dictionary<string,WindowButton>();
+ readonly Dictionary<Control,List<IntPtr>> windowsBehind=new Dictionary<Control,List<IntPtr>>();
  readonly uint callback=Native.RegisterWindowMessage("TaskbarCompass.Appbar.Callback"),shellRestart=Native.RegisterWindowMessage("TaskbarCreated");
  int refreshCount; Edge edge=Edge.Left;bool registered,placing,closing,ready;float dpiScale=1;IntPtr lastActive;
  readonly PetWallet pets=new PetWallet();readonly Stopwatch petTime=new Stopwatch();double petSaveSeconds;string petSaveError;DateTime bertFedUntil=DateTime.MinValue;
@@ -762,7 +778,7 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   restore.SetBounds(D(8),D(10),D(70),D(34));quickSettings.SetBounds(D(84),D(9),D(64),D(36));battery.SetBounds(D(154),D(2),D(94),D(50));battery.Vertical=false;coinCounter.SetBounds(D(252),D(10),D(88),D(34));clock.SetBounds(D(344),D(6),D(129),D(42));
   windowList.SetBounds(D(64),D(2),Math.Max(D(70),Width-D(544)),Height-D(3));windowList.FlowDirection=FlowDirection.LeftToRight;
  }
- foreach(WindowButton b in windowButtons.Values.Concat(pinButtons.Values)){b.Size=new Size(D(48),D(44));b.Vertical=vertical;b.Invalidate();}
+ foreach(WindowButton b in windowButtons.Values.Concat(pinButtons.Values).Concat(stackButtons.Values)){b.Size=new Size(D(48),D(44));b.Vertical=vertical;b.Invalidate();}
  foreach(GroupButton b in groupButtons.Values){b.Size=new Size(D(48),D(44));b.Vertical=vertical;}
  AlignApps();ResumeLayout();SyncBackground();
 }public void UpdateWindows(){
@@ -777,30 +793,53 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
    GroupButton b;if(!groupButtons.TryGetValue(group,out b)){
     b=new GroupButton();
     AppGroup item=group;Button owner=b;b.Click+=delegate{GroupMenu(item,owner);};
-    ContextMenuStrip edit=new DarkMenu();edit.Items.Add("Edit group...",null,delegate{QueueGroupEditor(item);});b.ContextMenuStrip=edit;b.Disposed+=delegate{edit.Dispose();};
+    ContextMenuStrip edit=new DarkMenu();edit.Items.Add("Edit group...",null,delegate{QueueGroupEditor(item);});edit.Items.Add("Ungroup apps",null,delegate{QueueUngroup(item);});b.ContextMenuStrip=edit;b.Disposed+=delegate{edit.Dispose();};
     groupButtons.Add(group,b);windowList.Controls.Add(b);
    }
    List<IntPtr> grouped=handles.Where(h=>group.Apps.Any(a=>!String.IsNullOrEmpty(a.Target)&&String.Equals(paths[h],a.Target,StringComparison.OrdinalIgnoreCase))).ToList();
    b.SetGroup(group);b.Text="";b.AccessibleName="Open group "+group.Name;b.Size=new Size(D(48),D(44));b.Vertical=edge==Edge.Left||edge==Edge.Right;
-   b.Target=grouped.FirstOrDefault();b.Active=grouped.Contains(lastActive);b.Invalidate();
-   tips.SetToolTip(b,group.Name+" - "+group.Apps.Count+" apps"+(group.IconStyle!=0?"; custom icon":group.IconApp==null?"":"; logo: "+group.IconApp.Name));windowList.Controls.SetChildIndex(b,pinIndex++);
+   b.Target=grouped.FirstOrDefault();b.Active=grouped.Contains(lastActive);b.Count=grouped.Count;b.Invalidate();
+   tips.SetToolTip(b,group.Name+" - "+group.Apps.Count+" apps"+(grouped.Count>0?", "+grouped.Count+" open":"")+(group.IconStyle!=0?"; custom icon":group.IconApp==null?"":"; logo: "+group.IconApp.Name));windowList.Controls.SetChildIndex(b,pinIndex++);
    handles.RemoveAll(h=>grouped.Contains(h));
   }
   foreach(PinnedApp pin in visiblePins){
    WindowButton b;
    if(!pinButtons.TryGetValue(pin,out b)){
     b=new WindowButton(IntPtr.Zero);b.AppIcon.Dispose();b.AppIcon=pin.GetIcon();WindowButton button=b;PinnedApp item=pin;
-    b.Click+=delegate{if(button.Target==IntPtr.Zero)Launch(item.Path);else if(Native.GetForegroundWindow()==button.Target){Native.ShowWindow(button.Target,6);lastActive=IntPtr.Zero;}else{Native.Activate(button.Target);lastActive=button.Target;}};
+    b.Click+=delegate{List<IntPtr> behind;if(button.Target==IntPtr.Zero)Launch(item.Path);else if(windowsBehind.TryGetValue(button,out behind)&&behind.Count>1)StackMenu(item.Name,behind,button);else if(Native.GetForegroundWindow()==button.Target){Native.ShowWindow(button.Target,6);lastActive=IntPtr.Zero;}else{Native.Activate(button.Target);lastActive=button.Target;}};
     ContextMenuStrip menu=new DarkMenu();menu.Items.Add("Open new instance",null,delegate{Launch(item.Path);});
     menu.Items.Add("Unpin from Taskbar Compass",null,delegate{Preferences.Pins.Remove(item);Preferences.SavePins();BeginInvoke((Action)UpdateWindows);});
-    b.ContextMenuStrip=menu;b.Disposed+=delegate{menu.Dispose();};pinButtons.Add(pin,b);windowList.Controls.Add(b);
+    b.ContextMenuStrip=menu;b.Disposed+=delegate{menu.Dispose();windowsBehind.Remove(button);};pinButtons.Add(pin,b);windowList.Controls.Add(b);
    }
-   b.Target=handles.FirstOrDefault(h=>!String.IsNullOrEmpty(pin.Target)&&String.Equals(paths[h],pin.Target,StringComparison.OrdinalIgnoreCase));
-   if(b.Target!=IntPtr.Zero)handles.Remove(b.Target);
+   // RensGroups: with stacking on, a pin stands for every window of its program (and shows the
+   // count); with it off, it takes the first window only, exactly as the original code did.
+   List<IntPtr> mine=handles.Where(h=>!String.IsNullOrEmpty(pin.Target)&&String.Equals(paths[h],pin.Target,StringComparison.OrdinalIgnoreCase)).ToList();
+   if(Preferences.StackWindows){b.Target=mine.Contains(lastActive)?lastActive:mine.FirstOrDefault();b.Count=mine.Count;windowsBehind[b]=mine;handles.RemoveAll(h=>mine.Contains(h));}
+   else{b.Target=mine.FirstOrDefault();b.Count=0;windowsBehind.Remove(b);if(b.Target!=IntPtr.Zero)handles.Remove(b.Target);}
    b.Active=b.Target!=IntPtr.Zero&&b.Target==lastActive&&!Native.IsIconic(b.Target);
    b.AccessibleName=(b.Target==IntPtr.Zero?"Launch ":"Switch to ")+pin.Name;
-   tips.SetToolTip(b,pin.Name+(b.Target==IntPtr.Zero?" (pinned)":" - "+Native.Title(b.Target)));
+   tips.SetToolTip(b,pin.Name+(b.Target==IntPtr.Zero?" (pinned)":b.Count>1?" - "+b.Count+" windows":" - "+Native.Title(b.Target)));
    b.Size=new Size(D(48),D(44));b.Vertical=edge==Edge.Left||edge==Edge.Right;b.Invalidate();windowList.Controls.SetChildIndex(b,pinIndex++);
+  }
+  // RensGroups: STACKS. Whatever is left (not in a group, not pinned) is sorted by program. A program
+  // with two or more windows gets ONE button with a count; click it for the list of windows.
+  List<KeyValuePair<string,List<IntPtr>>> stacks=Preferences.StackWindows?RensGroups.Stacks(handles,h=>RensGroups.Key(h,paths[h])):new List<KeyValuePair<string,List<IntPtr>>>();
+  foreach(string gone in stackButtons.Keys.Except(stacks.Select(s=>s.Key)).ToArray()){WindowButton old=stackButtons[gone];windowList.Controls.Remove(old);stackButtons.Remove(gone);old.Dispose();}
+  foreach(KeyValuePair<string,List<IntPtr>> stack in stacks){
+   WindowButton b;string key=stack.Key;string label=RensGroups.StackName(key);
+   if(!stackButtons.TryGetValue(key,out b)){
+    b=new WindowButton(stack.Value[0]);WindowButton button=b;
+    b.Click+=delegate{List<IntPtr> behind;if(windowsBehind.TryGetValue(button,out behind))StackMenu(label,behind,button);};
+    ContextMenuStrip menu=new DarkMenu();
+    menu.Items.Add("Close all of these windows",null,delegate{List<IntPtr> behind;if(windowsBehind.TryGetValue(button,out behind))foreach(IntPtr w in behind.ToArray())Native.PostMessage(w,0x10,IntPtr.Zero,IntPtr.Zero);});
+    string executable=PinnedApp.WindowPath(stack.Value[0]);
+    if(!String.IsNullOrEmpty(executable))menu.Items.Add("Pin to Taskbar Compass",null,delegate{Preferences.Add(executable);Preferences.SavePins();BeginInvoke((Action)UpdateWindows);});
+    b.ContextMenuStrip=menu;b.Disposed+=delegate{menu.Dispose();windowsBehind.Remove(button);};stackButtons.Add(key,b);windowList.Controls.Add(b);
+   }
+   windowsBehind[b]=stack.Value;b.Count=stack.Value.Count;b.Target=stack.Value.Contains(lastActive)?lastActive:stack.Value[0];
+   b.Active=stack.Value.Contains(lastActive)&&!Native.IsIconic(lastActive);b.Text="";b.AccessibleName=label+", "+stack.Value.Count+" windows";tips.SetToolTip(b,label+" - "+stack.Value.Count+" windows");
+   b.Size=new Size(D(48),D(44));b.Vertical=edge==Edge.Left||edge==Edge.Right;b.Invalidate();
+   handles.RemoveAll(h=>stack.Value.Contains(h));
   }
   foreach(IntPtr h in windowButtons.Keys.Except(handles).ToArray()){
    WindowButton old=windowButtons[h];windowList.Controls.Remove(old);windowButtons.Remove(h);old.Dispose();
@@ -844,6 +883,7 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   editor.FormClosed+=delegate{
    if(groupEditor==editor){groupEditor=null;editingGroup=null;}
    if(closing||editor.DialogResult!=DialogResult.OK)return;
+   if(editor.UngroupRequested){Ungroup(group);return;}
    if(group!=null){editor.Result.LastSelected=group.LastSelected;foreach(PinnedApp app in group.Apps)Preferences.Add(app.Path);int index=Preferences.Groups.IndexOf(group);Preferences.Groups[index]=editor.Result;}
    else Preferences.Groups.Add(editor.Result);
    Preferences.SaveGroups();Preferences.SavePins();BeginInvoke((Action)UpdateWindows);
@@ -857,13 +897,14 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   foreach(PinnedApp app in group.Apps){
    PinnedApp target=app;Bitmap icon=app.GetIcon();menu.Disposed+=delegate{icon.Dispose();};
    List<IntPtr> matches=windows.Where(h=>!String.IsNullOrEmpty(app.Target)&&String.Equals(paths[h],app.Target,StringComparison.OrdinalIgnoreCase)).ToList();
-   ToolStripMenuItem item=new ToolStripMenuItem(app.Name,icon);menu.Items.Add(item);
+   ToolStripMenuItem item=new ToolStripMenuItem(RensGroups.OpenLabel(app.Name,matches.Count),icon);menu.Items.Add(item);
    if(matches.Count==0)item.Click+=delegate{RememberGroupApp(group,target);Launch(target.Path);};
+   else if(matches.Count==1){IntPtr only=matches[0];item.Click+=delegate{RememberGroupApp(group,target);Native.Activate(only);lastActive=only;};}   // RensGroups: one window open, so one click goes to it
    else{foreach(IntPtr h in matches){IntPtr window=h;item.DropDownItems.Add(Native.Title(h),null,delegate{RememberGroupApp(group,target);Native.Activate(window);lastActive=window;});}item.DropDownItems.Add("Open new instance",null,delegate{RememberGroupApp(group,target);Launch(target.Path);});}
   }
   if(group.Apps.Count==0)menu.Items.Add(new ToolStripMenuItem("No apps yet - choose Edit group"){Enabled=false});
   menu.Items.Add(new ToolStripSeparator());menu.Items.Add("Edit group...",null,delegate{QueueGroupEditor(group);});
-  menu.Items.Add("Ungroup apps",null,delegate{if(editingGroup==group&&groupEditor!=null){groupEditor.Dispose();groupEditor=null;editingGroup=null;}foreach(PinnedApp app in group.Apps)Preferences.Add(app.Path);Preferences.Groups.Remove(group);Preferences.SaveGroups();Preferences.SavePins();BeginInvoke((Action)UpdateWindows);});
+  menu.Items.Add("Ungroup apps",null,delegate{QueueUngroup(group);});
   ShowMenu(menu,owner);
  }
  void ShowMenu(ContextMenuStrip m,Control owner){
@@ -878,11 +919,31 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   int y=edge==Edge.Top?bar.Bottom+gap:edge==Edge.Bottom?bar.Top-size.Height-gap:anchor.Top;
   return new Point(Math.Max(work.Left,Math.Min(x,work.Right-size.Width)),Math.Max(work.Top,Math.Min(y,work.Bottom-size.Height)));
  }
+ // RensGroups: the list of windows behind a stack (or a pinned app with several windows open).
+ void StackMenu(string name,List<IntPtr> windows,Control owner){
+  ContextMenuStrip menu=new DarkMenu();menu.ImageScalingSize=new Size(24,24);
+  List<IntPtr> live=windows.Where(w=>Native.IsWindow(w)).ToList();
+  menu.Items.Add(new ToolStripMenuItem(name+"  ·  "+live.Count+" windows"){Enabled=false});menu.Items.Add(new ToolStripSeparator());
+  foreach(IntPtr w in live){IntPtr window=w;Bitmap icon=Native.WindowIcon(w);if(icon!=null)menu.Disposed+=delegate{icon.Dispose();};
+   ToolStripMenuItem item=new ToolStripMenuItem(RensGroups.Short(Native.Title(w),70),icon);if(w==lastActive)item.Font=new Font(menu.Font,FontStyle.Bold);
+   item.Click+=delegate{Native.Activate(window);lastActive=window;};menu.Items.Add(item);}
+  menu.Items.Add(new ToolStripSeparator());
+  menu.Items.Add("Close all "+live.Count+" windows",null,delegate{foreach(IntPtr w in live)Native.PostMessage(w,0x10,IntPtr.Zero,IntPtr.Zero);});
+  ShowMenu(menu,owner);
+ }
  void QueueGroupEditor(AppGroup group){if(activeMenu!=null)activeMenu.Close();BeginInvoke((Action)delegate{if(!closing)EditGroup(group);});}
+ void QueueUngroup(AppGroup group){if(activeMenu!=null)activeMenu.Close();BeginInvoke((Action)delegate{if(!closing)Ungroup(group);});}
+ void Ungroup(AppGroup group){
+  if(group==null||!Preferences.Groups.Contains(group))return;
+  if(editingGroup==group&&groupEditor!=null){groupEditor.Dispose();groupEditor=null;editingGroup=null;}
+  foreach(PinnedApp app in group.Apps)Preferences.Add(app.Path);
+  Preferences.Groups.Remove(group);Preferences.SaveGroups();Preferences.SavePins();BeginInvoke((Action)UpdateWindows);
+ }
  void LaunchMenu(){
   ContextMenuStrip m=new DarkMenu();
   m.Items.Add(new ToolStripMenuItem("TASKBAR COMPASS"){Enabled=false});
   m.Items.Add(SettingsMenu());
+  m.Items.Add("Open taskbar setup...",null,delegate{IntPtr setup=Native.FindWindow(null,SetupWindow.Caption);if(setup!=IntPtr.Zero)Native.PostMessage(setup,SetupWindow.ShowMessage,IntPtr.Zero,IntPtr.Zero);});
   m.Items.Add("Feed "+pets.Current.Name+" "+pets.Current.Food,null,delegate{FeedBert();});
   m.Items.Add("Pet Shop \U0001FA99",null,delegate{OpenPetShop();});
   m.Items.Add("Search apps...",null,delegate{using(SearchWindow search=new SearchWindow())if(search.ShowDialog(this)==DialogResult.OK){SearchEntry entry=search.Selected;if(entry.Window!=IntPtr.Zero){if(Native.IsWindow(entry.Window)){Native.Activate(entry.Window);lastActive=entry.Window;}else MessageBox.Show(this,"That window has closed. Search again.","Taskbar Compass");}else Launch(entry.File);}});
@@ -890,6 +951,9 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   m.Items.Add("Edit quick websites...",null,delegate{using(QuickSitesEditor editor=new QuickSitesEditor())editor.ShowDialog(this);});
   m.Items.Add(new ToolStripSeparator());
   m.Items.Add("Create app group...",null,delegate{QueueGroupEditor(null);});
+  // RensGroups: the on/off switch for stacking.
+  ToolStripMenuItem stacking=new ToolStripMenuItem("Stack windows of the same app"){Checked=Preferences.StackWindows};
+  stacking.Click+=delegate{Preferences.StackWindows=!Preferences.StackWindows;Preferences.SaveStacking();BeginInvoke((Action)UpdateWindows);};m.Items.Add(stacking);
   m.Items.Add("Pin an app...",null,delegate{using(OpenFileDialog d=new OpenFileDialog{Title="Pin a program or shortcut",Filter="Programs and shortcuts|*.exe;*.lnk",DereferenceLinks=false})if(d.ShowDialog(this)==DialogResult.OK){Preferences.Add(d.FileName);Preferences.SavePins();UpdateWindows();}});
   m.Items.Add("Installed apps",null,delegate{Launch("shell:AppsFolder");});
   m.Items.Add("File Explorer",null,delegate{Launch("explorer.exe");});
@@ -979,6 +1043,15 @@ sealed class SetupPreview:Control {
   }
  }
 }
+sealed class SetupHideButton:Button {
+ protected override void OnPaint(PaintEventArgs e){
+  if(Enabled){base.OnPaint(e);return;}
+  // WinForms' default disabled text is too dark for this surface.
+  using(SolidBrush fill=new SolidBrush(Color.FromArgb(34,41,52)))e.Graphics.FillRectangle(fill,ClientRectangle);
+  using(Pen border=new Pen(Color.FromArgb(76,89,106)))e.Graphics.DrawRectangle(border,0,0,Width-1,Height-1);
+  TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(6,2,Math.Max(0,Width-12),Math.Max(0,Height-4)),Color.FromArgb(180,192,207),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
+ }
+}
 sealed class SetupWindow:Form {
  public const string Caption="Taskbar Compass - Setup";
  public static readonly uint ShowMessage=Native.RegisterWindowMessage("TaskbarCompass.ShowSetup.v1");
@@ -986,8 +1059,9 @@ sealed class SetupWindow:Form {
  readonly Label status=new Label();
  readonly RadioButton[] choices=new RadioButton[4];
  Bar bar;bool shuttingDown;Edge chosen=Edge.Left;
+ readonly CheckBox keepSetupOpen=new CheckBox();readonly Button hideSetup=new SetupHideButton();
  public SetupWindow(){Icon=AppIdentity.Icon;
-  SuspendLayout();Text=Caption;ClientSize=new Size(700,550);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
+  SuspendLayout();Text=Caption;ClientSize=new Size(700,600);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(28,30,36);ForeColor=Color.FromArgb(238,242,248);Font=new Font("Segoe UI",10);
   Controls.Add(new Label{Text="Make this your taskbar.",Location=new Point(28,25),Size=new Size(640,48),Font=new Font("Segoe UI",24)});
   Controls.Add(new Label{Text="Choose an edge, then Continue to apply your working replacement.",Location=new Point(30,82),Size=new Size(640,30)});
@@ -1007,20 +1081,23 @@ sealed class SetupWindow:Form {
   go.Click+=delegate{Apply();};Controls.Add(go);AcceptButton=go;
   Button restore=new Button{Text="Restore / exit",Location=new Point(415,475),Size=new Size(255,46),FlatStyle=FlatStyle.Flat};
   restore.Click+=delegate{shuttingDown=true;if(bar!=null&&!bar.IsDisposed)bar.Close();Close();};Controls.Add(restore);
+  keepSetupOpen.Text="Keep this window open after applying";keepSetupOpen.SetBounds(30,540,375,32);string setupPreference=Path.Combine(RecoveryRecord.Folder,"keep-setup-open.txt");keepSetupOpen.Checked=File.Exists(setupPreference)&&File.ReadAllText(setupPreference).Trim()=="true";Controls.Add(keepSetupOpen);
+  hideSetup.Text="Hide setup — keep taskbar";hideSetup.SetBounds(415,535,255,40);hideSetup.FlatStyle=FlatStyle.Flat;hideSetup.BackColor=Color.FromArgb(34,41,52);hideSetup.ForeColor=Color.FromArgb(238,244,251);hideSetup.Click+=delegate{Hide();};Controls.Add(hideSetup);
   choices[(int)chosen].Checked=true;RefreshStatus();
   AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ResumeLayout(true);
  }
  void StyleChoices(){
   foreach(RadioButton c in choices)if(c!=null){c.BackColor=c.Checked?Color.FromArgb(64,97,126):Color.FromArgb(38,41,49);c.ForeColor=Color.White;}
  }
- void RefreshStatus(){status.Text=bar!=null&&!bar.IsDisposed?
-  "Your replacement is active. Continue applies this edge to the running bar.":
+ void RefreshStatus(){hideSetup.Enabled=bar!=null&&!bar.IsDisposed;status.Text=bar!=null&&!bar.IsDisposed?
+  "Taskbar active. Hide setup or X keeps it running. Reopen setup from the Windows-icon menu or the app shortcut.":
   "Windows' taskbar stays visible until Continue. Restore brings it back.\nIncludes running app icons, a launcher, clock, and live battery meter.";}
  void Apply(){
-  if(bar!=null&&!bar.IsDisposed){bar.DockEdge(chosen);RefreshStatus();return;}
+  Directory.CreateDirectory(RecoveryRecord.Folder);File.WriteAllText(Path.Combine(RecoveryRecord.Folder,"keep-setup-open.txt"),keepSetupOpen.Checked?"true":"false");
+  if(bar!=null&&!bar.IsDisposed){bar.DockEdge(chosen);RefreshStatus();if(!keepSetupOpen.Checked)Hide();return;}
   Directory.CreateDirectory(RecoveryRecord.Folder);File.WriteAllText(Path.Combine(RecoveryRecord.Folder,"edge.txt"),chosen.ToString());
   bar=new Bar();bar.FormClosed+=delegate{shuttingDown=true;Close();};
-  bar.Show();RefreshStatus();
+  bar.Show();if(!IsDisposed){RefreshStatus();if(!keepSetupOpen.Checked)Hide();}
  }
  protected override void OnFormClosing(FormClosingEventArgs e){
   if(!shuttingDown&&bar!=null&&!bar.IsDisposed&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}

@@ -6,6 +6,20 @@ A customisable Windows taskbar with app groups, quick websites, and collectible 
 
 ## Dual-monitor recovery follow-up (2026-09-06)
 
+## 🧺 This is the `rens-groups` branch
+
+This branch keeps the original bar exactly as it is and adds three things for people whose taskbar fills up:
+
+- **Stacks.** Windows of the same program share one button with a small number on it. Click it for the list of windows. Five browser windows are one button, not five. Switch it off from the launcher menu: "Stack windows of the same app".
+- **What is open.** A group button and a pinned app show how many of their windows are open, and a group's menu marks the apps that are running. If an app has one window open, one click goes to it.
+- **Websites and folders in groups.** The group editor has "+ Website" and "+ Folder" next to "+ Apps".
+
+The new code is in `Source/RensGroups.cs`; `ReplacementBar.cs` only has small hooks marked `RensGroups`. Its checks open no windows: `Tests\RunRensGroupsTests.ps1`.
+
+Not yet looked at on a real screen by a person. The original click tests (`Tests\RunMenuTests.ps1`) still compile but were not run for this branch, because they open windows.
+
+Pending local UI changes: setup hides after applying by default, with a saved "Keep this window open after applying" option and a dedicated Hide setup button. Reopen it through "Open taskbar setup" in the launcher menu. Ungroup apps is available in both the group right-click menu and the editor; it removes the group and keeps its apps pinned. These changes are compiled but await user-approved visual verification.
+
 The replacement still runs on the primary monitor only. Secondary monitors retain their Windows taskbars. The watchdog now restores Windows' taskbars after 15 seconds without a response from the taskbar UI, as well as after process exit. Local diagnostic logs in `%LOCALAPPDATA%\TaskbarCompass\diagnostics-*.log` record startup, display geometry, exit reasons, and exceptions; they are not uploaded automatically.
 
 Live checks on the affected dual-monitor PC passed for all four edges, normal exit, abrupt exit, and restoration while the UI remained blocked. The original unexpected exit has not been reproduced or attributed to a specific cause. These source changes are not part of the published 1.2 download yet.

@@ -48,6 +48,9 @@ static class GroupPanel {
     if(group==null){MessageBox.Show("There is no group called \""+wanted+"\" any more.\n\nOpen Taskbar Groups to make it again, or unpin this icon.","Taskbar Groups");return 1;}
     Application.Run(new PanelHost(group));return 0;
    }
+   // "--make-icons": make (or refresh) the taskbar icon for every group, show nothing, and exit.
+   // Prints nothing; the icons land in the settings folder under "Taskbar group icons".
+   if(args.Contains("--make-icons")){foreach(AppGroup g in Preferences.Groups)MakeShortcut(g);return 0;}
    Application.Run(new GroupManager());return 0;
   }catch(Exception ex){MessageBox.Show("Taskbar Groups hit a problem and stopped.\n\n"+ex.Message,"Taskbar Groups");return 2;}
  }

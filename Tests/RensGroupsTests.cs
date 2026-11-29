@@ -56,6 +56,23 @@ static class RensGroupsTests {
    Check(back!=null&&back.Name=="Mixed | bag"&&back.Apps.Select(a=>a.Path).SequenceEqual(new[]{"C:\\Windows\\notepad.exe",site.Path,folder.Path}),"program + website + folder come back exactly, in order");
    Check(!Preferences.StackWindows,"switching stacking off is remembered");
    File.Delete(Path.Combine(temp,"stacking.txt"));Preferences.Load();Check(Preferences.StackWindows,"with no setting saved, stacking is on");
+
+   // ── GroupPanel: groups on the real Windows taskbar ──
+   Check(GroupPanel.SafeFileName("Work: Chrome/Docs?")=="Work_ Chrome_Docs_"&&GroupPanel.SafeFileName("...")=="Group"&&GroupPanel.SafeFileName("Writing")=="Writing","a group name becomes a safe file name");
+   AppGroup pinned=new AppGroup{Name="Writing \"stuff\"",IconStyle=3,IconColor=Color.FromArgb(200,40,90)};pinned.Apps.Add(new PinnedApp(@"C:\Windows\notepad.exe"));pinned.Apps.Add(site);
+   string iconFile=Path.Combine(temp,"test.ico");GroupPanel.WriteIcon(pinned,iconFile);
+   using(Icon readBack=new Icon(iconFile,64,64))Check(readBack.Width==64&&readBack.Height==64,"the group's icon file is a real icon Windows can read");
+   string link=GroupPanel.MakeShortcut(pinned);
+   Check(File.Exists(link)&&File.Exists(Path.ChangeExtension(link,".ico"))&&Path.GetDirectoryName(link).StartsWith(temp,StringComparison.OrdinalIgnoreCase),"making a taskbar icon writes a shortcut and its picture into the settings folder");
+   Type shellType=Type.GetTypeFromProgID("WScript.Shell");object shell=Activator.CreateInstance(shellType);
+   object made=shellType.InvokeMember("CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,null,shell,new object[]{link});
+   string arguments=(string)made.GetType().InvokeMember("Arguments",System.Reflection.BindingFlags.GetProperty,null,made,null);
+   string targetPath=(string)made.GetType().InvokeMember("TargetPath",System.Reflection.BindingFlags.GetProperty,null,made,null);
+   Check(arguments=="--group \"Writing stuff\""&&String.Equals(targetPath,System.Windows.Forms.Application.ExecutablePath,StringComparison.OrdinalIgnoreCase),"the shortcut opens this program for that group, and quotes in a name cannot break out of it");
+   IntPtr w1=new IntPtr(11),w2=new IntPtr(12),w3=new IntPtr(13);
+   Dictionary<IntPtr,string> where=new Dictionary<IntPtr,string>{{w1,@"C:\Windows\NOTEPAD.EXE"},{w2,@"c:\other.exe"},{w3,@"C:\Windows\notepad.exe"}};
+   Check(GroupPanel.WindowsOf(pinned.Apps[0],where.Keys.ToList(),where).SequenceEqual(new[]{w1,w3}),"a program in a group finds its own open windows, whatever the capital letters");
+   Check(GroupPanel.WindowsOf(site,where.Keys.ToList(),where).Count==0,"a website in a group never claims a window");
   }finally{try{Directory.Delete(temp,true);}catch{}}
 
   Console.WriteLine(failures==0?"ALL PASSED":failures+" FAILED");return failures==0?0:1;

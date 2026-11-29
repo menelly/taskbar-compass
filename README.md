@@ -18,6 +18,18 @@ The new code is in `Source/RensGroups.cs`; `ReplacementBar.cs` only has small ho
 
 Not yet looked at on a real screen by a person. The original click tests (`Tests\RunMenuTests.ps1`) still compile but were not run for this branch, because they open windows.
 
+### Groups on the real Windows taskbar: `TaskbarGroups.exe`
+
+For anyone who wants the groups without replacing their taskbar. Build it with `Source\BuildGroupPanel.ps1`.
+
+- Run `TaskbarGroups.exe` to make, edit and delete groups. It uses the same group editor and the same saved groups as the bar.
+- Choose **Make taskbar icon** for a group. A folder opens with the icon in it: right-click it, choose Show more options, then Pin to taskbar. Windows does not let a program pin itself, so this is done once per group, by hand.
+- Click the pinned icon and a small menu pops up there: the apps, websites and folders in the group, which are open, and their windows. Pick one and the program exits. Nothing stays running and nothing is hidden or replaced.
+
+Limits, stated plainly: apps in a group still get their own taskbar button while they are open (Windows stacks windows of the same app by itself), and the pinning step is manual.
+
+**Known problem with the replacement bar on current Windows 11 (seen and measured 2026-11-29):** docked to the bottom, the bar sits one bar-height above the screen edge, over the bottom of other windows, with an empty strip beneath it. Windows hands the bar the correct flush position when asked, so something moves it afterwards. Cause not found. One attempted fix (re-registering before docking) made no difference and was taken back out.
+
 Pending local UI changes: setup hides after applying by default, with a saved "Keep this window open after applying" option and a dedicated Hide setup button. Reopen it through "Open taskbar setup" in the launcher menu. Ungroup apps is available in both the group right-click menu and the editor; it removes the group and keeps its apps pinned. These changes are compiled but await user-approved visual verification.
 
 The replacement still runs on the primary monitor only. Secondary monitors retain their Windows taskbars. The watchdog now restores Windows' taskbars after 15 seconds without a response from the taskbar UI, as well as after process exit. Local diagnostic logs in `%LOCALAPPDATA%\TaskbarCompass\diagnostics-*.log` record startup, display geometry, exit reasons, and exceptions; they are not uploaded automatically.

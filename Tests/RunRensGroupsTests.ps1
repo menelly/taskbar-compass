@@ -6,7 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('RensGroupsTests-' + [Guid]::NewGui
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe=Join-Path $stage 'RensGroupsTests.exe'
-& $compiler /nologo /target:exe /platform:x64 /main:CompassBar.RensGroupsTests "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot '..\Source\ReplacementBar.cs') (Join-Path $PSScriptRoot '..\Source\PetShop.cs') (Join-Path $PSScriptRoot '..\Source\RensGroups.cs') (Join-Path $PSScriptRoot 'RensGroupsTests.cs')
+& $compiler /nologo /target:exe /platform:x64 /main:CompassBar.RensGroupsTests "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot '..\Source\ReplacementBar.cs') (Join-Path $PSScriptRoot '..\Source\PetShop.cs') (Join-Path $PSScriptRoot '..\Source\RensGroups.cs') (Join-Path $PSScriptRoot '..\Source\GroupPanel.cs') (Join-Path $PSScriptRoot 'RensGroupsTests.cs')
 if($LASTEXITCODE -ne 0){throw 'RensGroups test compilation failed'}
 & $exe
 $code=$LASTEXITCODE

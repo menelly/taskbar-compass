@@ -8,7 +8,7 @@ A customisable Windows taskbar with app groups, quick websites, and collectible 
 
 ## 🧺 This is the `rens-groups` branch
 
-This branch keeps the original bar exactly as it is and adds three things for people whose taskbar fills up:
+Taskbar Compass is Luka's, built with Nova. This branch keeps his bar exactly as it is and adds three things for people whose taskbar fills up:
 
 - **Stacks.** Windows of the same program share one button with a small number on it. Click it for the list of windows. Five browser windows are one button, not five. Switch it off from the launcher menu: "Stack windows of the same app".
 - **What is open.** A group button and a pinned app show how many of their windows are open, and a group's menu marks the apps that are running. If an app has one window open, one click goes to it.

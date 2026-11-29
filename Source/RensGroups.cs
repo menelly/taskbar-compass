@@ -1,9 +1,10 @@
 // 🧺 RensGroups.cs — the "make the taskbar not a clusterfuck" pieces (Ren's branch, 2026-11-29).
 //
-// WHO MADE WHAT. Taskbar Compass was designed by its original author and built with Nova (OpenAI
-// Codex); the README has the credit. Everything in ReplacementBar.cs and PetShop.cs is theirs.
-// The original author moved on once Windows gave back the feature he wanted, but Ren still uses
-// the GROUPS, so this branch (rens-groups) adds to the bar without changing how the original works. New code lives in THIS file wherever it
+// WHO MADE WHAT. Taskbar Compass is LUKA'S. He designed it and built it with Nova (OpenAI Codex),
+// and it is a seriously cool piece of work. Everything in ReplacementBar.cs and PetShop.cs is
+// theirs. Luka moved on once Windows gave back the feature he wanted, but Ren still uses the
+// GROUPS, so this branch (rens-groups) adds to his bar without changing how his version works.
+// (Luka is named here with permission: Ren, 2026-11-29.) New code lives in THIS file wherever it
 // can; ReplacementBar.cs only gets small hooks that call in here, each marked "RensGroups".
 //
 // WHAT THIS FILE ADDS, in Ren's words: "being able to group Chrome and group terminal and group

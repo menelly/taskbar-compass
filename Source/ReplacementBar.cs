@@ -760,7 +760,9 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
    Native.SHAppBarMessage(2,ref d);
    if(edge==Edge.Left)d.Rect.R=d.Rect.L+thickness;if(edge==Edge.Right)d.Rect.L=d.Rect.R-thickness;
    if(edge==Edge.Top)d.Rect.B=d.Rect.T+thickness;if(edge==Edge.Bottom)d.Rect.T=d.Rect.B-thickness;
-   Native.SHAppBarMessage(3,ref d);Bounds=d.Rect.Rectangle;LayoutBar(vertical);
+   Native.SHAppBarMessage(3,ref d);
+   if(!hasDock||dockedAt!=d.Rect.Rectangle)DiagnosticLog.Write("Docked: Windows gave the bar "+d.Rect.Rectangle+" on a screen of "+bounds);   // once per new place, not once per re-dock
+   dockedAt=d.Rect.Rectangle;hasDock=true;Bounds=dockedAt;LayoutBar(vertical);
    try{File.WriteAllText(Path.Combine(RecoveryRecord.Folder,"edge.txt"),edge.ToString());}catch{}
   }finally{placing=false;}
  }
@@ -1010,8 +1012,35 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   if(registered){Native.RemoveBar(Handle);registered=false;}session.Dispose();
  }
  protected override void Dispose(bool d){if(d){Cleanup();timer.Dispose();tips.Dispose();if(activeMenu!=null)activeMenu.Dispose();}base.Dispose(d);}
+ // 📌 rens-groups fix, 2026-12-02: THE BAR STAYS WHERE WINDOWS DOCKED IT.
+ // Seen on Ren's screen and measured (work\rens-groups\where_is_the_bar.ps1): docked to the bottom,
+ // the bar sat one bar-height too high (top 2024, bottom 2092 on a 2160 screen) with the strip
+ // Windows keeps free for it (2092 to 2160) empty underneath. Windows hands the bar the right
+ // place when asked; something moves the window afterwards.
+ // So the bar now remembers the place Windows gave it (dockedAt). Every time anything is about to
+ // move or resize the bar's window, Windows asks the window first ("window position changing").
+ // Unless the bar itself is docking (placing) or shutting down, the answer is now: no, stay at
+ // dockedAt. Each refused move is written to the diagnostics log with who asked, so the cause
+ // can be read off Ren's PC instead of guessed.
+ Rectangle dockedAt;bool hasDock;int refusedMoves;
+ void HoldDockedPlace(ref Message m){
+  if(!registered||placing||closing||!hasDock||m.LParam==IntPtr.Zero)return;
+  int at=IntPtr.Size*2;                                   // WINDOWPOS: two handles, then x, y, width, height, flags
+  int x=Marshal.ReadInt32(m.LParam,at),y=Marshal.ReadInt32(m.LParam,at+4),w=Marshal.ReadInt32(m.LParam,at+8),h=Marshal.ReadInt32(m.LParam,at+12);
+  uint flags=(uint)Marshal.ReadInt32(m.LParam,at+16);
+  bool moving=(flags&2)==0&&(x!=dockedAt.X||y!=dockedAt.Y);    // 2 = "position not changing"
+  bool sizing=(flags&1)==0&&(w!=dockedAt.Width||h!=dockedAt.Height);   // 1 = "size not changing"
+  if(!moving&&!sizing)return;
+  if(refusedMoves++<12){
+   string trace=new StackTrace().ToString();
+   string who=trace.Contains("SetBoundsCore")||trace.Contains("set_Bounds")||trace.Contains("SetWindowPos")?"this program's own code":"Windows or another program";
+   DiagnosticLog.Write("Refused a move of the docked bar: asked for x="+x+" y="+y+" w="+w+" h="+h+" flags=0x"+flags.ToString("X")+", kept "+dockedAt+". Asked by "+who+"."+(who.StartsWith("this")?" Trace: "+trace.Replace("\r\n"," | "):""));
+  }
+  Marshal.WriteInt32(m.LParam,at,dockedAt.X);Marshal.WriteInt32(m.LParam,at+4,dockedAt.Y);Marshal.WriteInt32(m.LParam,at+8,dockedAt.Width);Marshal.WriteInt32(m.LParam,at+12,dockedAt.Height);
+ }
  protected override void WndProc(ref Message m){
   SaveForSessionMessage(m.Msg,m.WParam);
+  if(m.Msg==0x46)HoldDockedPlace(ref m);                  // 0x46 = "window position changing"
   if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
   if(m.Msg==0x312&&m.WParam.ToInt32()==1){Close();return;}
   if(m.Msg==shellRestart&&ready){DiagnosticLog.Write("Explorer taskbar was recreated; restoring and closing Compass.");BeginInvoke((Action)delegate{Close();});}

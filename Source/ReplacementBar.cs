@@ -57,7 +57,61 @@ sealed class DarkMenuRenderer:ToolStripProfessionalRenderer {
 sealed class DarkMenu:ContextMenuStrip {
  static readonly ToolStripRenderer Theme=new DarkMenuRenderer();
  public DarkMenu(){Renderer=Theme;BackColor=Color.FromArgb(22,26,33);ForeColor=Color.FromArgb(238,244,251);Font=new Font("Segoe UI",10);Padding=new Padding(3);ShowImageMargin=true;}
- protected override void OnOpening(System.ComponentModel.CancelEventArgs e){Style(this);base.OnOpening(e);}
+ protected override void OnOpening(System.ComponentModel.CancelEventArgs e){typed="";banner=null;Style(this);base.OnOpening(e);}
+
+ // ⌨️ TYPE-TO-SEARCH (Ren, 2026-12-03: typing "chrome" in the Apps menu fired the "Restart..."
+ //    mnemonic, because a plain letter key in a Windows menu JUMPS to the first item starting with
+ //    that letter and can activate it. On a menu that contains "Restart" and "Shut down", a stray
+ //    keystroke is a rebooted PC.
+ //    So: we swallow every plain letter/number keystroke before Windows can treat it as a mnemonic,
+ //    and use it to FILTER the menu instead. Backspace deletes a character, Escape clears the
+ //    filter (and only closes the menu once there is nothing left to clear).
+ //    A keystroke that would match nothing is ignored, so you can never type yourself into an
+ //    empty menu and wonder where everything went.
+ string typed="";
+ ToolStripMenuItem banner;            // the little "Showing: chr" line we add at the top
+ static string Plain(string s){return (s??"").Replace("&","");}
+
+ protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
+  if((keyData&Keys.Modifiers)==Keys.None){
+   Keys key=keyData&Keys.KeyCode;
+   char c='\0';
+   if(key>=Keys.A&&key<=Keys.Z)c=(char)('a'+(key-Keys.A));
+   else if(key>=Keys.D0&&key<=Keys.D9)c=(char)('0'+(key-Keys.D0));
+   else if(key>=Keys.NumPad0&&key<=Keys.NumPad9)c=(char)('0'+(key-Keys.NumPad0));
+   else if(key==Keys.Space&&typed.Length>0)c=' ';   // space only once we are already filtering,
+                                                    // so it still activates a highlighted item otherwise
+   if(c!='\0'){if(Filter(typed+c))return true;return true;}   // swallow either way: never a mnemonic
+   if(key==Keys.Back&&typed.Length>0){Filter(typed.Substring(0,typed.Length-1));return true;}
+   if(key==Keys.Escape&&typed.Length>0){Filter("");return true;}
+  }
+  return base.ProcessCmdKey(ref msg,keyData);
+ }
+
+ // Returns false when the candidate matches nothing (so the caller can leave the filter alone).
+ bool Filter(string candidate){
+  List<ToolStripItem> real=new List<ToolStripItem>();
+  foreach(ToolStripItem i in Items)if(i!=banner)real.Add(i);
+  if(candidate.Length>0){
+   bool any=false;
+   foreach(ToolStripItem i in real)
+    if(!(i is ToolStripSeparator)&&i.Enabled&&Plain(i.Text).ToLowerInvariant().Contains(candidate))any=true;
+   if(!any)return false;                       // dead end: ignore the keystroke entirely
+  }
+  typed=candidate;
+  foreach(ToolStripItem i in real){
+   if(typed.Length==0){i.Visible=true;continue;}
+   if(i is ToolStripSeparator){i.Visible=false;continue;}        // separators mean nothing while filtering
+   i.Visible=i.Enabled&&Plain(i.Text).ToLowerInvariant().Contains(typed);
+  }
+  if(typed.Length==0){if(banner!=null){Items.Remove(banner);banner.Dispose();banner=null;}}
+  else{
+   if(banner==null){banner=new ToolStripMenuItem(""){Enabled=false};Items.Insert(0,banner);}
+   banner.Text="Showing: "+typed+"   (Esc clears)";banner.Visible=true;
+  }
+  Style(this);
+  return true;
+ }
  static void AttachSubmenu(object sender,EventArgs e){
   ToolStripMenuItem item=(ToolStripMenuItem)sender;ToolStripDropDown child=item.DropDown;ToolStrip parent=item.Owner;
   if(parent==null||!child.Visible)return;
@@ -683,7 +737,10 @@ sealed class Bar:Form {
    b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.BackColor=Color.FromArgb(32,35,42);b.ForeColor=ForeColor;b.TabStop=true;
   }
   apps.Text="";apps.AccessibleName="Apps and taskbar settings";
-  restore.Text="Restore";restore.AccessibleName="Restore Windows taskbar and exit";restore.BackColor=Color.FromArgb(43,48,56);
+  // 🚪 rens-groups, 2026-12-02: Ren asked for "an exit button on the taskbar itself". This button
+  // always was the exit (it puts the Windows taskbar back and closes Compass), but it said
+  // "Restore", which does not look like a way out. Same button, same action, honest label.
+  restore.Text="✕ Exit";restore.AccessibleName="Exit Taskbar Compass and bring back the Windows taskbar";restore.BackColor=Color.FromArgb(43,48,56);
   apps.Click+=delegate{LaunchMenu();};restore.Click+=delegate{Close();};
   quickSettings.AccessibleName="Open Windows quick settings - Wi-Fi, sound and battery";
   quickSettings.Click+=delegate{try{WindowsQuickSettings.Open();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Quick settings");}};
@@ -975,8 +1032,14 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
     "About Taskbar Compass",MessageBoxButtons.OK,MessageBoxIcon.Information);
   });
   m.Items.Add(new ToolStripSeparator());
-  m.Items.Add("Restart...",null,delegate{ConfirmPower(true);});
-  m.Items.Add("Shut down...",null,delegate{ConfirmPower(false);});
+  // ⚡ POWER LIVES BEHIND A DOOR (Ren, 2026-12-03). These two used to sit at the top level, where a
+  //    single stray "r" could land on "Restart...". Tucked into a submenu, no keystroke at this level
+  //    can reach them -- you have to open Power on purpose first.
+  ToolStripMenuItem power=new ToolStripMenuItem("Power");
+  power.DropDownItems.Add(new ToolStripMenuItem("POWER"){Enabled=false});
+  power.DropDownItems.Add("Restart...",null,delegate{ConfirmPower(true);});
+  power.DropDownItems.Add("Shut down...",null,delegate{ConfirmPower(false);});
+  m.Items.Add(power);
   ShowMenu(m,apps);
  }
  void ConfirmPower(bool restart){
@@ -1115,6 +1178,25 @@ sealed class SetupWindow:Form {
   choices[(int)chosen].Checked=true;RefreshStatus();
   AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ResumeLayout(true);
  }
+ // 🤫 rens-groups, 2026-12-02: NO POP-UP WHEN THE EDGE IS ALREADY CHOSEN.
+ // Ren: "can we add minimizing or hiding the damn pop up window". The setup window used to open
+ // on every start and wait for "Continue", even though the edge was picked long ago.
+ // Now: if an edge is already saved, the program starts QUIET. This window is created but never
+ // shown, and the bar goes straight up on the saved edge. The window still exists behind the
+ // scenes, so "Open taskbar setup..." in the bar's menu brings it up exactly as before.
+ // The very first run (no saved edge yet) still shows setup, because there is a choice to make.
+ bool startQuiet,quietStartDone;
+ public SetupWindow(bool quiet):this(){startQuiet=quiet;}
+ protected override void SetVisibleCore(bool value){
+  if(startQuiet&&!quietStartDone){
+   quietStartDone=true;
+   if(!IsHandleCreated)CreateHandle();          // the menu finds this window by its handle, shown or not
+   base.SetVisibleCore(false);                  // stay hidden
+   BeginInvoke((Action)delegate{Apply();});     // put the bar up on the saved edge
+   return;
+  }
+  base.SetVisibleCore(value);
+ }
  void StyleChoices(){
   foreach(RadioButton c in choices)if(c!=null){c.BackColor=c.Checked?Color.FromArgb(64,97,126):Color.FromArgb(38,41,49);c.ForeColor=Color.White;}
  }
@@ -1157,7 +1239,12 @@ static class Program {
  if(existing!=IntPtr.Zero){Native.PostMessage(existing,SetupWindow.ShowMessage,IntPtr.Zero,IntPtr.Zero);return 0;}
  MessageBox.Show("The replacement is already running. Use its position menu or Restore button.","Taskbar Compass");return 2;
 }
-if(args.Length==0){Application.Run(new SetupWindow());return 0;}
+if(args.Length==0){
+ // Start quiet (no setup pop-up) when an edge has already been chosen and saved. See SetupWindow.
+ string savedEdgeFile=Path.Combine(RecoveryRecord.Folder,"edge.txt");Edge savedEdge;
+ bool quiet=File.Exists(savedEdgeFile)&&Enum.TryParse<Edge>(File.ReadAllText(savedEdgeFile).Trim(),out savedEdge)&&Enum.IsDefined(typeof(Edge),savedEdge);
+ Application.Run(new SetupWindow(quiet));return 0;
+}
     using(Bar b=new Bar()){
      if(args.Length>0&&args[0].StartsWith("--validation-"))ConfigureValidation(b,args[0].EndsWith("crash"),args[0].EndsWith("hang"));
      Application.Run(b);return b.Failure==null?0:1;

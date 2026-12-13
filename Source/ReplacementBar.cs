@@ -11,13 +11,55 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Taskbar Compass")]
 [assembly: System.Reflection.AssemblyDescription("A configurable Windows replacement taskbar")]
 [assembly: System.Reflection.AssemblyProduct("Taskbar Compass")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("Gui Update 1.2")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("Ace + Daydice + Companions 1.4.0")]
 namespace CompassBar {
 static class AppIdentity {
  public static readonly Icon Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 }
+static class PopupTheme {
+ public static readonly Color Background=Color.FromArgb(22,26,33), Surface=Color.FromArgb(34,41,52), Ink=Color.FromArgb(238,244,251), Accent=Color.FromArgb(112,196,248);
+ public static void Style(Form form){form.BackColor=Background;form.ForeColor=Ink;form.Font=new Font("Segoe UI",10);form.AutoScaleMode=AutoScaleMode.Dpi;StyleControls(form);}
+ static void StyleControls(Control parent){foreach(Control control in parent.Controls){Button button=control as Button;if(button!=null){button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderSize=0;button.BackColor=Surface;button.ForeColor=Ink;button.Cursor=Cursors.Hand;}TextBox text=control as TextBox;if(text!=null){text.BackColor=Surface;text.ForeColor=Ink;text.BorderStyle=BorderStyle.FixedSingle;}StyleControls(control);}}
+ public static Button Button(string label,DialogResult result,bool primary){Button b=new Button{Text=label,AutoSize=true,MinimumSize=new Size(104,38),DialogResult=result,FlatStyle=FlatStyle.Flat,BackColor=primary?Accent:Surface,ForeColor=primary?Color.FromArgb(15,31,44):Ink,Margin=new Padding(8,0,0,0),Cursor=Cursors.Hand};b.FlatAppearance.BorderSize=0;return b;}
+}
+static class PopupMessage {
+ public static DialogResult Show(string text,string title){return Show(null,text,title);}
+ public static DialogResult Show(IWin32Window owner,string text){return Show(owner,text,"Taskbar Compass");}
+ public static DialogResult Show(IWin32Window owner,string text,string title){return Show(owner,text,title,MessageBoxButtons.OK,MessageBoxIcon.None,MessageBoxDefaultButton.Button1);}
+ public static DialogResult Show(IWin32Window owner,string text,string title,MessageBoxButtons buttons,MessageBoxIcon icon){return Show(owner,text,title,buttons,icon,MessageBoxDefaultButton.Button1);}
+ public static DialogResult Show(IWin32Window owner,string text,string title,MessageBoxButtons buttons,MessageBoxIcon icon,MessageBoxDefaultButton defaultButton){
+  using(Form dialog=Create(text,title,buttons,defaultButton)){return owner==null?dialog.ShowDialog():dialog.ShowDialog(owner);}
+ }
+ internal static Form Create(string text,string title,MessageBoxButtons buttons,MessageBoxDefaultButton defaultButton){
+  Form dialog=new Form{Text=title,Icon=AppIdentity.Icon,ClientSize=new Size(560,360),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false};PopupTheme.Style(dialog);
+  Label heading=new Label{Text=title,Location=new Point(26,22),Size=new Size(508,40),Font=new Font("Segoe UI Semibold",18),ForeColor=PopupTheme.Accent};dialog.Controls.Add(heading);
+  Panel body=new Panel{Location=new Point(26,78),Size=new Size(508,204),AutoScroll=true};dialog.Controls.Add(body);
+  Label message=new Label{Text=text,AutoSize=true,MaximumSize=new Size(480,0),ForeColor=PopupTheme.Ink};body.Controls.Add(message);
+  FlowLayoutPanel actions=new FlowLayoutPanel{FlowDirection=FlowDirection.RightToLeft,Location=new Point(26,304),Size=new Size(508,42)};dialog.Controls.Add(actions);
+  if(buttons==MessageBoxButtons.YesNo){Button no=PopupTheme.Button("Cancel",DialogResult.No,false),yes=PopupTheme.Button("Yes, continue",DialogResult.Yes,true);actions.Controls.Add(no);actions.Controls.Add(yes);dialog.CancelButton=no;dialog.AcceptButton=defaultButton==MessageBoxDefaultButton.Button2?no:yes;dialog.Shown+=delegate{if(defaultButton==MessageBoxDefaultButton.Button2)no.Focus();else yes.Focus();};}
+  else{Button okay=PopupTheme.Button("Got it",DialogResult.OK,true);actions.Controls.Add(okay);dialog.AcceptButton=okay;dialog.CancelButton=okay;}
+  return dialog;
+ }
+}
+sealed class ThemeColorPicker:Form {
+ public Color Color{get;set;} public bool FullOpen{get;set;}public bool AnyColor{get;set;}
+ readonly Panel preview=new Panel();readonly TextBox hex=new TextBox();readonly Label error=new Label();readonly TrackBar[] channels=new TrackBar[3];bool syncing;
+ public ThemeColorPicker(){Text="Choose a colour";Icon=AppIdentity.Icon;ClientSize=new Size(500,420);StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;PopupTheme.Style(this);
+  Controls.Add(new Label{Text="Make it your colour",Location=new Point(24,20),Size=new Size(450,36),Font=new Font("Segoe UI Semibold",18),ForeColor=PopupTheme.Accent});
+  preview.SetBounds(24,76,452,66);Controls.Add(preview);
+  string[] names={"Red","Green","Blue"};for(int i=0;i<3;i++){Controls.Add(new Label{Text=names[i],Location=new Point(24,163+i*45),Size=new Size(70,28)});TrackBar slider=new TrackBar{Minimum=0,Maximum=255,TickStyle=TickStyle.None,Location=new Point(100,155+i*45),Size=new Size(376,40),BackColor=PopupTheme.Background,AccessibleName=names[i]};channels[i]=slider;slider.ValueChanged+=delegate{if(!syncing)UpdateColor(System.Drawing.Color.FromArgb(channels[0].Value,channels[1].Value,channels[2].Value));};Controls.Add(slider);}
+  Controls.Add(new Label{Text="Hex colour",Location=new Point(24,300),Size=new Size(95,28)});hex.SetBounds(126,297,180,30);hex.AccessibleName="Hex colour";Controls.Add(hex);error.SetBounds(24,330,452,25);error.ForeColor=System.Drawing.Color.Salmon;Controls.Add(error);
+  Button cancel=PopupTheme.Button("Cancel",DialogResult.Cancel,false);cancel.Location=new Point(250,365);Controls.Add(cancel);CancelButton=cancel;
+  Button apply=PopupTheme.Button("Use colour",DialogResult.None,true);apply.Location=new Point(366,365);Controls.Add(apply);AcceptButton=apply;
+  apply.Click+=delegate{Color parsed;if(!TryParse(hex.Text,out parsed)){error.Text="Enter six hex digits, for example #70C4F8.";hex.Focus();return;}Color=parsed;DialogResult=DialogResult.OK;Close();};
+  PopupTheme.Style(this);apply.BackColor=PopupTheme.Accent;apply.ForeColor=PopupTheme.Background;Shown+=delegate{UpdateColor(Color);};
+ }
+ internal static bool TryParse(string value,out Color color){int rgb;color=System.Drawing.Color.Empty;string digits=(value??"").Trim().TrimStart('#');if(digits.Length!=6||!int.TryParse(digits,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out rgb))return false;color=System.Drawing.Color.FromArgb((rgb>>16)&255,(rgb>>8)&255,rgb&255);return true;}
+ void UpdateColor(Color color){syncing=true;Color=color;preview.BackColor=color;hex.Text="#"+color.R.ToString("X2")+color.G.ToString("X2")+color.B.ToString("X2");channels[0].Value=color.R;channels[1].Value=color.G;channels[2].Value=color.B;error.Text="";syncing=false;}
+}
+
 enum Edge { Left=0, Top=1, Right=2, Bottom=3 }
 static class DiagnosticLog {
  public static void Write(string message){try{Directory.CreateDirectory(RecoveryRecord.Folder);string file=Path.Combine(RecoveryRecord.Folder,"diagnostics-"+Process.GetCurrentProcess().Id+".log");if(File.Exists(file)&&new FileInfo(file).Length>131072)File.WriteAllText(file,"");File.AppendAllText(file,DateTime.UtcNow.ToString("o")+" "+message+Environment.NewLine);}catch{}}
@@ -165,7 +207,7 @@ sealed class QuickSitesEditor:Form {
  readonly ListBox sites=new ListBox();readonly TextBox name=new TextBox(),url=new TextBox();
  public QuickSitesEditor(){
   Text="Edit quick websites";Icon=AppIdentity.Icon;ClientSize=new Size(520,490);StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(22,26,33);ForeColor=Color.FromArgb(238,244,251);
-  Controls.Add(new Label{Text="Your quick websites",Location=new Point(24,18),Size=new Size(470,32),Font=new Font("Segoe UI Semibold",17)});
+  Controls.Add(new Label{Text="Your quick websites",Location=new Point(24,18),Size=new Size(470,32),Font=new Font("Segoe UI Semibold",13)});
   sites.SetBounds(24,62,472,170);sites.BackColor=Color.FromArgb(34,41,52);sites.ForeColor=ForeColor;sites.BorderStyle=BorderStyle.FixedSingle;Controls.Add(sites);
   foreach(QuickSite site in QuickSites.Load())sites.Items.Add(site);
   Controls.Add(new Label{Text="Button name",Location=new Point(24,248),Size=new Size(130,24)});name.SetBounds(158,245,338,28);name.MaxLength=60;Controls.Add(name);
@@ -173,10 +215,10 @@ sealed class QuickSitesEditor:Form {
   Controls.Add(new Label{Text="Example: youtube.com — then click Add / update.",Location=new Point(24,324),Size=new Size(472,24),ForeColor=Color.FromArgb(152,165,183)});
   sites.SelectedIndexChanged+=delegate{QuickSite site=sites.SelectedItem as QuickSite;if(site!=null){name.Text=site.Name;url.Text=site.Url;}};
   AddButton("New",24,362,88,delegate{sites.ClearSelected();name.Clear();url.Clear();name.Focus();});
-  AddButton("Add / update",124,362,160,delegate{string address,title=name.Text.Trim();if(title.Length==0){MessageBox.Show(this,"Enter a button name.");name.Focus();return;}if(!QuickSites.NormalizeUrl(url.Text,out address)){MessageBox.Show(this,"Enter a website address, such as youtube.com or https://example.com.");url.Focus();return;}int index=sites.SelectedIndex;QuickSite site=new QuickSite{Name=title,Url=address};if(index>=0)sites.Items[index]=site;else index=sites.Items.Add(site);sites.SelectedIndex=index;});
+  AddButton("Add / update",124,362,160,delegate{string address,title=name.Text.Trim();if(title.Length==0){PopupMessage.Show(this,"Enter a button name.");name.Focus();return;}if(!QuickSites.NormalizeUrl(url.Text,out address)){PopupMessage.Show(this,"Enter a website address, such as youtube.com or https://example.com.");url.Focus();return;}int index=sites.SelectedIndex;QuickSite site=new QuickSite{Name=title,Url=address};if(index>=0)sites.Items[index]=site;else index=sites.Items.Add(site);sites.SelectedIndex=index;});
   AddButton("Remove",296,362,100,delegate{int index=sites.SelectedIndex;if(index>=0){sites.Items.RemoveAt(index);sites.ClearSelected();name.Clear();url.Clear();}});
-  AddButton("Save",276,434,104,delegate{try{QuickSites.Save(sites.Items.Cast<QuickSite>());DialogResult=DialogResult.OK;}catch(Exception ex){MessageBox.Show(this,"Couldn't save your websites.\n"+ex.Message,"Taskbar Compass");}});
-  Button cancel=AddButton("Cancel",392,434,104,delegate{DialogResult=DialogResult.Cancel;});CancelButton=cancel;
+  AddButton("Save",276,434,104,delegate{try{QuickSites.Save(sites.Items.Cast<QuickSite>());DialogResult=DialogResult.OK;Close();}catch(Exception ex){PopupMessage.Show(this,"Couldn't save your websites.\n"+ex.Message,"Taskbar Compass");}});
+  Button cancel=AddButton("Cancel",392,434,104,delegate{DialogResult=DialogResult.Cancel;Close();});CancelButton=cancel;PopupTheme.Style(this);
   AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
  }
  Button AddButton(string text,int x,int y,int width,Action action){Button button=new Button{Text=text,Location=new Point(x,y),Size=new Size(width,36),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(39,62,82),ForeColor=ForeColor};button.FlatAppearance.BorderSize=0;button.Click+=delegate{action();};Controls.Add(button);return button;}
@@ -199,7 +241,7 @@ sealed class SearchWindow:Form {
   empty.SetBounds(62,278,516,116);empty.TextAlign=ContentAlignment.MiddleCenter;empty.ForeColor=muted;empty.Font=new Font("Segoe UI",12);Controls.Add(empty);empty.BringToFront();
   Controls.Add(new Label{Text="Enter to open   /   Esc to close",Location=new Point(28,529),Size=new Size(310,24),ForeColor=muted,Font=new Font("Segoe UI",9)});
   open.Text="Open app";open.SetBounds(479,518,133,40);open.FlatStyle=FlatStyle.Flat;open.FlatAppearance.BorderSize=0;open.BackColor=Color.FromArgb(112,196,248);open.ForeColor=Color.FromArgb(14,31,44);open.Enabled=false;open.Click+=delegate{OpenSelected();};Controls.Add(open);AcceptButton=open;
-  Button cancel=new Button{Text="Close",Location=new Point(365,518),Size=new Size(102,40),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel,BackColor=Color.FromArgb(34,41,52),ForeColor=ink};cancel.FlatAppearance.BorderSize=0;Controls.Add(cancel);CancelButton=cancel;
+  Button cancel=new Button{Text="Close",Location=new Point(365,518),Size=new Size(102,40),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel,BackColor=Color.FromArgb(34,41,52),ForeColor=ink};cancel.FlatAppearance.BorderSize=0;cancel.Click+=delegate{DialogResult=DialogResult.Cancel;Close();};Controls.Add(cancel);CancelButton=cancel;
   catalog=AppSearch.Catalog();query.TextChanged+=delegate{RefreshResults();};
   query.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Down&&results.Items.Count>0){e.SuppressKeyPress=true;results.Focus();}};results.DoubleClick+=delegate{OpenSelected();};
   results.SelectedIndexChanged+=delegate{SearchEntry entry=results.SelectedItem as SearchEntry;open.Enabled=entry!=null;open.Text=entry!=null&&entry.Window!=IntPtr.Zero?"Switch to window":"Open app";};
@@ -225,7 +267,7 @@ sealed class SearchWindow:Form {
   using(Font small=new Font("Segoe UI",9))TextRenderer.DrawText(e.Graphics,detail,small,new Rectangle(title.Left,card.Top+(int)(35*s),title.Width,(int)(21*s)),muted,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
   if((e.State&DrawItemState.Focus)!=0)e.DrawFocusRectangle();
  }
- void OpenSelected(){Selected=results.SelectedItem as SearchEntry;if(Selected!=null)DialogResult=DialogResult.OK;}
+ void OpenSelected(){Selected=results.SelectedItem as SearchEntry;if(Selected!=null){DialogResult=DialogResult.OK;Close();}}
  protected override void Dispose(bool disposing){if(disposing)foreach(Bitmap icon in icons.Values)icon.Dispose();base.Dispose(disposing);}
 }
 static class AppSearch {
@@ -314,7 +356,7 @@ sealed class GroupEditor:Form {
   string[] shapes={"App icon","Folder","Star","Heart","Grid"};for(int i=0;i<shapes.Length;i++){int style=i;Button choice=new Button{Text=shapes[i],AccessibleName=shapes[i]+" group icon shape",Location=new Point(108+i*86,210),Size=new Size(82,32),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};choice.FlatAppearance.BorderSize=0;choice.Click+=delegate{selectedIconStyle=style;refreshIcon();};shapeButtons.Add(choice);Controls.Add(choice);}refreshIcon();
   Color[] palette={Color.FromArgb(177,133,245),Color.FromArgb(104,194,250),Color.FromArgb(101,216,173),Color.FromArgb(249,137,186),Color.FromArgb(250,181,99)};string[] colorNames={"Purple","Blue","Mint","Pink","Peach"};
   for(int i=0;i<palette.Length;i++){Color color=palette[i];Button swatch=new Button{BackColor=color,Location=new Point(108+i*45,252),Size=new Size(35,30),FlatStyle=FlatStyle.Flat,AccessibleName=colorNames[i]+" group icon",Cursor=Cursors.Hand};swatch.FlatAppearance.BorderSize=0;swatch.Click+=delegate{iconColor=color;if(selectedIconStyle==0)selectedIconStyle=1;refreshIcon();};Controls.Add(swatch);}
-  Button custom=new Button{Text="Custom colour...",Location=new Point(346,250),Size=new Size(188,34),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(39,50,65),ForeColor=ForeColor};custom.FlatAppearance.BorderSize=0;custom.Click+=delegate{using(ColorDialog picker=new ColorDialog{Color=iconColor,FullOpen=true,AnyColor=true})if(picker.ShowDialog(this)==DialogResult.OK){iconColor=picker.Color;if(selectedIconStyle==0)selectedIconStyle=1;refreshIcon();}};Controls.Add(custom);
+  Button custom=new Button{Text="Custom colour...",Location=new Point(346,250),Size=new Size(188,34),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(39,50,65),ForeColor=ForeColor};custom.FlatAppearance.BorderSize=0;custom.Click+=delegate{using(ThemeColorPicker picker=new ThemeColorPicker{Color=iconColor,FullOpen=true,AnyColor=true})if(picker.ShowDialog(this)==DialogResult.OK){iconColor=picker.Color;if(selectedIconStyle==0)selectedIconStyle=1;refreshIcon();}};Controls.Add(custom);
   selection.SetBounds(26,306,508,24);selection.ForeColor=Color.FromArgb(152,165,183);Controls.Add(selection);
   list.SetBounds(26,338,508,178);list.View=View.Details;list.HeaderStyle=ColumnHeaderStyle.None;list.CheckBoxes=true;list.FullRowSelect=true;list.HideSelection=false;list.MultiSelect=false;list.BorderStyle=BorderStyle.None;list.BackColor=Color.FromArgb(30,36,46);list.ForeColor=ForeColor;list.SmallImageList=appIcons;list.Columns.Add("Apps",475);list.AccessibleName="Apps to include in this group";list.ShowItemToolTips=true;Controls.Add(list);
   list.ItemChecked+=delegate{selection.Text="CHOOSE APPS   ·   "+list.CheckedItems.Count+" selected";};
@@ -331,8 +373,8 @@ sealed class GroupEditor:Form {
   browse.Click+=delegate{using(OpenFileDialog d=new OpenFileDialog{Title="Add apps to group",Filter="Programs and shortcuts|*.exe;*.lnk",DereferenceLinks=false,Multiselect=true})if(d.ShowDialog(this)==DialogResult.OK)foreach(string path in d.FileNames)AddCandidate(new PinnedApp(path),true);};Controls.Add(browse);
   Button save=new Button{Text="Save group",Location=new Point(400,542),Size=new Size(134,38)};
   save.Click+=delegate{
-   string title=name.Text.Trim();if(title.Length==0){MessageBox.Show(this,"Enter a group name.");name.Focus();return;}
-   if(Preferences.Groups.Any(g=>g!=group&&Same(g.Name,title))){MessageBox.Show(this,"A group with that name already exists.");return;}
+   string title=name.Text.Trim();if(title.Length==0){PopupMessage.Show(this,"Enter a group name.");name.Focus();return;}
+   if(Preferences.Groups.Any(g=>g!=group&&Same(g.Name,title))){PopupMessage.Show(this,"A group with that name already exists.");return;}
    Result=new AppGroup{Name=title,IconStyle=selectedIconStyle,IconColor=iconColor};foreach(int i in list.CheckedIndices)Result.Apps.Add(candidates[i]);DialogResult=DialogResult.OK;Close();
   };Controls.Add(save);AcceptButton=save;
   Button cancel=new Button{Text="Cancel",Location=new Point(282,542),Size=new Size(106,38),DialogResult=DialogResult.Cancel};Controls.Add(cancel);CancelButton=cancel;
@@ -531,7 +573,7 @@ sealed class Session:IDisposable {
   }return 0;
  }
  public static void EmergencyRestore(){
-  if(!File.Exists(RecoveryRecord.FileName)){MessageBox.Show("No active replacement session needs restoration.","Taskbar Compass");return;}
+  if(!File.Exists(RecoveryRecord.FileName)){PopupMessage.Show("No active replacement session needs restoration.","Taskbar Compass");return;}
   RecoveryRecord r=RecoveryRecord.Load();
   try{using(EventWaitHandle e=EventWaitHandle.OpenExisting(RecoveryRecord.Event(r.Token,"stop")))e.Set();}catch(WaitHandleCannotBeOpenedException){}
   r.Restore();r.Clear();
@@ -562,7 +604,7 @@ class WindowButton:Button {
 sealed class GroupButton:WindowButton {
  string iconPath;
  public GroupButton():base(IntPtr.Zero){}
- public void SetGroup(AppGroup group){PinnedApp app=group.IconApp;string next=group.IconStyle==0?(app==null?"default":app.Path):"custom:"+group.IconStyle+":"+group.IconColor.ToArgb();if(iconPath==next)return;iconPath=next;if(AppIcon!=null)AppIcon.Dispose();AppIcon=group.IconStyle!=0?GroupIcon.Create(group.IconStyle,group.IconColor):app==null?SystemIcons.Application.ToBitmap():app.GetIcon();Invalidate();}
+ public void SetGroup(AppGroup group){PinnedApp app=group.IconApp;string next=group.IconStyle==0?(app==null?"default":app.Path):"custom:"+group.IconStyle+":"+group.IconColor.ToArgb();if(iconPath==next)return;Bitmap replacement=group.IconStyle!=0?GroupIcon.Create(group.IconStyle,group.IconColor):app==null?SystemIcons.Application.ToBitmap():app.GetIcon();if(IsDisposed){replacement.Dispose();return;}Bitmap previous=AppIcon;AppIcon=replacement;iconPath=next;if(previous!=null)previous.Dispose();Invalidate();}
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);float s=e.Graphics.DpiX/96f;float x=Width/2f+5*s,y=Height/2f+3*s;
   using(SolidBrush fill=new SolidBrush(Color.FromArgb(22,26,33)))e.Graphics.FillEllipse(fill,x-2*s,y-2*s,15*s,15*s);
@@ -636,7 +678,7 @@ public static string ReadText(){using(BatteryMeter b=new BatteryMeter()){b.Updat
 }
 sealed class BertReaction:Form {
  readonly System.Windows.Forms.Timer expiry=new System.Windows.Forms.Timer{Interval=6000};
- public BertReaction(string message,string emojis){FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;BackColor=Color.FromArgb(35,43,55);ForeColor=Color.FromArgb(255,236,171);ClientSize=new Size(290,90);Font=new Font("Segoe UI",11);Controls.Add(new Label{Text=emojis+"  "+message,Dock=DockStyle.Fill,Padding=new Padding(12),TextAlign=ContentAlignment.MiddleLeft});AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;expiry.Tick+=delegate{Close();};Shown+=delegate{expiry.Start();};}
+ public BertReaction(string message,string emojis){FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;BackColor=PopupTheme.Background;ForeColor=PopupTheme.Ink;ClientSize=new Size(330,104);Font=new Font("Segoe UI",11);Controls.Add(new Label{Text=emojis+"  "+message,Dock=DockStyle.Fill,Padding=new Padding(22,16,16,16),TextAlign=ContentAlignment.MiddleLeft});AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Paint+=delegate(object sender,PaintEventArgs e){using(Pen border=new Pen(PopupTheme.Accent,2))e.Graphics.DrawRectangle(border,1,1,ClientSize.Width-3,ClientSize.Height-3);};expiry.Tick+=delegate{Close();};Shown+=delegate{expiry.Start();};}
  protected override bool ShowWithoutActivation{get{return true;}}
  protected override CreateParams CreateParams{get{CreateParams p=base.CreateParams;p.ExStyle|=0x08000000|0x80;return p;}}
  protected override void Dispose(bool disposing){if(disposing)expiry.Dispose();base.Dispose(disposing);}
@@ -710,7 +752,7 @@ sealed class Bar:Form {
  readonly uint callback=Native.RegisterWindowMessage("TaskbarCompass.Appbar.Callback"),shellRestart=Native.RegisterWindowMessage("TaskbarCreated");
  int refreshCount; Edge edge=Edge.Left;bool registered,placing,closing,ready;float dpiScale=1;IntPtr lastActive;
  readonly PetWallet pets=new PetWallet();readonly Stopwatch petTime=new Stopwatch();double petSaveSeconds;string petSaveError;DateTime bertFedUntil=DateTime.MinValue;
- BertReaction bertReaction;PetShop petShop;GroupEditor groupEditor;AppGroup editingGroup;
+ BertReaction bertReaction;PetShop petShop;QuickSitesEditor quickSitesEditor;SearchWindow searchWindow;GroupEditor groupEditor;AppGroup editingGroup;
  public string Failure;
  public bool Ready{get{return ready;}}public Edge CurrentEdge{get{return edge;}}
  Button ButtonAt(Point screen){
@@ -743,14 +785,14 @@ sealed class Bar:Form {
   restore.Text="✕ Exit";restore.AccessibleName="Exit Taskbar Compass and bring back the Windows taskbar";restore.BackColor=Color.FromArgb(43,48,56);
   apps.Click+=delegate{LaunchMenu();};restore.Click+=delegate{Close();};
   quickSettings.AccessibleName="Open Windows quick settings - Wi-Fi, sound and battery";
-  quickSettings.Click+=delegate{try{WindowsQuickSettings.Open();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Quick settings");}};
+  quickSettings.Click+=delegate{try{WindowsQuickSettings.Open();}catch(Exception ex){PopupMessage.Show(this,ex.Message,"Quick settings");}};
   battery.Cursor=Cursors.Hand;battery.Click+=delegate{quickSettings.PerformClick();};
   tips.SetToolTip(quickSettings,"Open Windows quick settings (Windows + A)");tips.SetToolTip(battery,"Battery status - click for Windows quick settings");
   endPanel.Controls.Add(quickSettings);
   coinCounter.ForeColor=Color.FromArgb(255,217,110);coinCounter.Font=new Font("Segoe UI Semibold",8.5f);coinCounter.AutoEllipsis=true;coinCounter.Cursor=Cursors.Hand;coinCounter.Click+=delegate{OpenPetShop();};endPanel.Controls.Add(coinCounter);
   commandPanel.Controls.Add(apps);endPanel.Controls.Add(restore);endPanel.Controls.Add(clock);endPanel.Controls.Add(battery);
   clock.TextAlign=ContentAlignment.MiddleCenter;UpdateClock();
-  tips.SetToolTip(clock,pets.Current.Name+" - your taskbar pet");
+  tips.SetToolTip(clock,pets.CurrentName+" - your taskbar pet");
   windowList.AutoScroll=true;windowList.WrapContents=false;windowList.BackColor=BackColor;
   Controls.Add(windowList);Controls.Add(commandPanel);Controls.Add(endPanel);
   tips.SetToolTip(restore,"Restore Windows taskbar and its previous auto-hide setting, then exit.");
@@ -766,10 +808,12 @@ sealed class Bar:Form {
   clock.Text=(now<bertFedUntil?pets.Current.Emoji+" "+pets.Current.Food:"\u23F0 "+pets.Current.Emoji)+(edge==Edge.Left||edge==Edge.Right?"\n":" ")+now.ToString("h:mmtt",System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
  }
  public static string CoinText(decimal value){return value>=1000000m?(Decimal.Floor(value/100000m)/10m).ToString("0.#")+"m":value>=1000m?(Decimal.Floor(value/100m)/10m).ToString("0.#")+"k":(Decimal.Floor(value*10m)/10m).ToString("0.0");}
+ void OpenSearchWindow(){if(closing)return;if(searchWindow!=null&&!searchWindow.IsDisposed){searchWindow.Activate();return;}SearchWindow search=new SearchWindow{TopMost=true};searchWindow=search;search.FormClosed+=delegate{if(searchWindow==search)searchWindow=null;if(closing||search.DialogResult!=DialogResult.OK||search.Selected==null)return;SearchEntry entry=search.Selected;if(entry.Window!=IntPtr.Zero){if(Native.IsWindow(entry.Window)){Native.Activate(entry.Window);lastActive=entry.Window;}else PopupMessage.Show(this,"That window has closed. Search again.","Taskbar Compass");}else Launch(entry.File);};search.Show();search.Activate();}
+ void OpenQuickSitesEditor(){if(closing)return;if(quickSitesEditor!=null&&!quickSitesEditor.IsDisposed){quickSitesEditor.Activate();return;}QuickSitesEditor editor=new QuickSitesEditor{TopMost=true,StartPosition=FormStartPosition.CenterScreen};quickSitesEditor=editor;editor.FormClosed+=delegate{if(quickSitesEditor==editor)quickSitesEditor=null;};editor.Show();editor.Activate();}
  void OpenPetShop(){
   if(closing)return;
   if(petShop!=null&&!petShop.IsDisposed){petShop.Activate();return;}
-  PetShop shop=new PetShop(pets,delegate{bertFedUntil=DateTime.MinValue;if(bertReaction!=null)bertReaction.Dispose();tips.SetToolTip(clock,pets.Current.Name+" - your taskbar pet");UpdateClock();});
+  PetShop shop=new PetShop(pets,delegate{bertFedUntil=DateTime.MinValue;if(bertReaction!=null)bertReaction.Dispose();tips.SetToolTip(clock,pets.CurrentName+" - your taskbar pet");UpdateClock();});
   petShop=shop;shop.StartPosition=FormStartPosition.CenterScreen;shop.TopMost=true;
   shop.FormClosed+=delegate{if(petShop==shop)petShop=null;if(!closing)UpdateClock();};
   // The appbar deliberately rejects activation; give the shop an independent input window.
@@ -777,9 +821,9 @@ sealed class Bar:Form {
  }
  void EarnPetCoins(){double seconds=petTime.Elapsed.TotalSeconds;petTime.Restart();pets.Earn(seconds,IdleTime.IsIdle());petSaveSeconds+=Math.Min(seconds,5);if(petSaveSeconds>=5){SavePetProgress();}}
  void FeedBert(){
-  try{pets.Feed();}catch(Exception ex){MessageBox.Show(this,"Couldn't save the snack count.\n"+ex.Message,"Your pet");return;}
+  try{pets.Feed();}catch(Exception ex){PopupMessage.Show(this,"Couldn't save the snack count.\n"+ex.Message,"Your pet");return;}
   bertFedUntil=DateTime.Now.AddSeconds(6);UpdateClock();Pet pet=pets.Current;
-  string message=pet.Name+": "+pet.Reaction+"\nSnacks enjoyed: "+pets.Snacks[pets.Equipped];
+  string message=pets.CurrentName+": "+pet.Reaction+"\nSnacks enjoyed: "+pets.Snacks[pets.Equipped];
   BeginInvoke((Action)delegate{if(closing)return;if(bertReaction!=null)bertReaction.Dispose();bertReaction=new BertReaction(message,pet.Emoji+" "+pet.Food);bertReaction.ShowBeside(clock,edge);});
  }
  void SavePetProgress(){try{pets.Save();petSaveSeconds=0;petSaveError=null;}catch(Exception ex){petSaveSeconds=0;petSaveError="Coin saving failed: "+ex.Message;tips.SetToolTip(coinCounter,petSaveError);}}
@@ -799,7 +843,8 @@ sealed class Bar:Form {
    moveHook=Native.SetWinEventHook(0xB,0xB,IntPtr.Zero,moveCallback,0,0,2);
    if(moveHook==IntPtr.Zero)throw new Exception("Windows could not enable taskbar edge protection.");
    petTime.Restart();timer.Start();ready=true;
-  }catch(Exception ex){Failure=ex.Message;Cleanup();MessageBox.Show("The replacement could not start. Windows taskbar restoration was attempted.\n\n"+ex.Message,"Taskbar Compass");Close();}
+   DaydiceIntegration.AttachRewards(pets,delegate{return ready&&registered&&!closing;},UpdateClock);
+  }catch(Exception ex){Failure=ex.Message;Cleanup();PopupMessage.Show("The replacement could not start. Windows taskbar restoration was attempted.\n\n"+ex.Message,"Taskbar Compass");Close();}
  }
  public void DockEdge(Edge next){
   if(!registered||placing||closing)return;placing=true;
@@ -864,7 +909,7 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   foreach(PinnedApp pin in visiblePins){
    WindowButton b;
    if(!pinButtons.TryGetValue(pin,out b)){
-    b=new WindowButton(IntPtr.Zero);b.AppIcon.Dispose();b.AppIcon=pin.GetIcon();WindowButton button=b;PinnedApp item=pin;
+    b=new WindowButton(IntPtr.Zero);Bitmap pinIcon=pin.GetIcon();Bitmap oldIcon=b.AppIcon;b.AppIcon=pinIcon;oldIcon.Dispose();WindowButton button=b;PinnedApp item=pin;
     b.Click+=delegate{List<IntPtr> behind;if(button.Target==IntPtr.Zero)Launch(item.Path);else if(windowsBehind.TryGetValue(button,out behind)&&behind.Count>1)StackMenu(item.Name,behind,button);else if(Native.GetForegroundWindow()==button.Target){Native.ShowWindow(button.Target,6);lastActive=IntPtr.Zero;}else{Native.Activate(button.Target);lastActive=button.Target;}};
     ContextMenuStrip menu=new DarkMenu();menu.Items.Add("Open new instance",null,delegate{Launch(item.Path);});
     menu.Items.Add("Unpin from Taskbar Compass",null,delegate{Preferences.Pins.Remove(item);Preferences.SavePins();BeginInvoke((Action)UpdateWindows);});
@@ -932,7 +977,7 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   if(windowList.Padding!=padding){windowList.AutoScrollPosition=Point.Empty;windowList.Padding=padding;}
  }
  void Launch(string file){
-  try{ProcessStartInfo start=file.StartsWith("shell:AppsFolder\\",StringComparison.OrdinalIgnoreCase)?new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+file.Replace("\"","")+"\""):new ProcessStartInfo(file);start.UseShellExecute=true;Process.Start(start);}catch(Exception ex){MessageBox.Show(this,"Could not open "+file+"\n"+ex.Message,"Taskbar Compass");}
+  try{ProcessStartInfo start=file.StartsWith("shell:AppsFolder\\",StringComparison.OrdinalIgnoreCase)?new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+file.Replace("\"","")+"\""):new ProcessStartInfo(file);start.UseShellExecute=true;Process.Start(start);}catch(Exception ex){PopupMessage.Show(this,"Could not open "+file+"\n"+ex.Message,"Taskbar Compass");}
  }
  void EditGroup(AppGroup group){
   if(activeMenu!=null)activeMenu.Close();
@@ -1003,11 +1048,13 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   m.Items.Add(new ToolStripMenuItem("TASKBAR COMPASS"){Enabled=false});
   m.Items.Add(SettingsMenu());
   m.Items.Add("Open taskbar setup...",null,delegate{IntPtr setup=Native.FindWindow(null,SetupWindow.Caption);if(setup!=IntPtr.Zero)Native.PostMessage(setup,SetupWindow.ShowMessage,IntPtr.Zero,IntPtr.Zero);});
-  m.Items.Add("Feed "+pets.Current.Name+" "+pets.Current.Food,null,delegate{FeedBert();});
+  m.Items.Add("Feed "+pets.CurrentName+" "+pets.Current.Food,null,delegate{FeedBert();});
   m.Items.Add("Pet Shop \U0001FA99",null,delegate{OpenPetShop();});
-  m.Items.Add("Search apps...",null,delegate{using(SearchWindow search=new SearchWindow())if(search.ShowDialog(this)==DialogResult.OK){SearchEntry entry=search.Selected;if(entry.Window!=IntPtr.Zero){if(Native.IsWindow(entry.Window)){Native.Activate(entry.Window);lastActive=entry.Window;}else MessageBox.Show(this,"That window has closed. Search again.","Taskbar Compass");}else Launch(entry.File);}});
+  m.Items.Add("Daydice reminders...",null,delegate{if(activeMenu!=null)activeMenu.Close();BeginInvoke((Action)DaydiceIntegration.Open);});
+  m.Items.Add("Project attribution...",null,delegate{MessageBox.Show(this,ProjectOrigin.Notice,"Project attribution");});
+  m.Items.Add("Search apps...",null,delegate{if(activeMenu!=null)activeMenu.Close();BeginInvoke((Action)OpenSearchWindow);});
   m.Items.Add(new ToolStripSeparator());QuickSites.AddTo(m.Items,Launch);
-  m.Items.Add("Edit quick websites...",null,delegate{using(QuickSitesEditor editor=new QuickSitesEditor())editor.ShowDialog(this);});
+  m.Items.Add("Edit quick websites...",null,delegate{if(activeMenu!=null)activeMenu.Close();BeginInvoke((Action)OpenQuickSitesEditor);});
   m.Items.Add(new ToolStripSeparator());
   m.Items.Add("Create app group...",null,delegate{QueueGroupEditor(null);});
   // RensGroups: the on/off switch for stacking.
@@ -1024,7 +1071,7 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   });
   m.Items.Add(new ToolStripSeparator());
   m.Items.Add("About this replacement",null,delegate{
-   MessageBox.Show(this,"Taskbar Compass "+Application.ProductVersion+" - a real replacement taskbar\n\n"+
+   PopupMessage.Show(this,"Taskbar Compass "+Application.ProductVersion+" - a real replacement taskbar\n\n"+
     "Click a running window to activate or minimize it. Right-click for window actions. Apps launches programs. Taskbar settings in this menu moves the bar to any screen edge.\n\n"+
     "Windows reserves room for this bar on the primary monitor. Native taskbars are temporarily hidden and auto-hide is temporarily enabled. Restore & exit returns their original visibility and auto-hide setting.\n\n"+
     "A separate watchdog restores Windows if this process exits unexpectedly. Ctrl+Alt+Shift+R also restores when available. Run RestoreWindowsTaskbar.exe for emergency recovery.\n\n"+
@@ -1044,9 +1091,9 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
  }
  void ConfirmPower(bool restart){
   string action=restart?"Restart":"Shut down";
-  if(MessageBox.Show(this,action+" this PC now? Save your work before continuing.",action+" computer",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+  if(PopupMessage.Show(this,action+" this PC now? Save your work before continuing.",action+" computer",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
   try{Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),restart?"/r /t 0":"/s /t 0"){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden});Close();}
-  catch(Exception ex){MessageBox.Show(this,"Could not "+action.ToLower()+" the PC.\n"+ex.Message,"Taskbar Compass");}
+  catch(Exception ex){PopupMessage.Show(this,"Could not "+action.ToLower()+" the PC.\n"+ex.Message,"Taskbar Compass");}
  }
  ToolStripMenuItem SettingsMenu(){
   ToolStripMenuItem m=new ToolStripMenuItem("Taskbar settings");
@@ -1063,13 +1110,14 @@ edge=next;Rectangle bounds=Native.Monitor(false);bool vertical=edge==Edge.Left||
   Color[] colors={Preferences.DefaultTint,Color.FromArgb(35,95,210),Color.FromArgb(125,60,200),Color.FromArgb(210,65,145),Color.FromArgb(205,45,55),Color.FromArgb(225,120,35),Color.FromArgb(40,160,85),Color.FromArgb(25,155,165)};
   for(int n=0;n<names.Length;n++){Color color=colors[n];ToolStripMenuItem choice=new ToolStripMenuItem(names[n]){Checked=Preferences.BackgroundTint.ToArgb()==color.ToArgb()};choice.Click+=delegate{ApplyTint(color);};tint.DropDownItems.Add(choice);}
   tint.DropDownItems.Add(new ToolStripSeparator());
-  tint.DropDownItems.Add("Custom colour...",null,delegate{using(ColorDialog picker=new ColorDialog{Color=Preferences.BackgroundTint,FullOpen=true,AnyColor=true})if(picker.ShowDialog(this)==DialogResult.OK)ApplyTint(picker.Color);});
+  tint.DropDownItems.Add("Custom colour...",null,delegate{using(ThemeColorPicker picker=new ThemeColorPicker{Color=Preferences.BackgroundTint,FullOpen=true,AnyColor=true})if(picker.ShowDialog(this)==DialogResult.OK)ApplyTint(picker.Color);});
   return m;
  }
- void ApplyTint(Color color){try{Preferences.SetTint(color);SyncBackground();}catch(Exception ex){MessageBox.Show(this,"Couldn't save the background colour.\n"+ex.Message,"Taskbar Compass");}}
+ void ApplyTint(Color color){try{Preferences.SetTint(color);SyncBackground();}catch(Exception ex){PopupMessage.Show(this,"Couldn't save the background colour.\n"+ex.Message,"Taskbar Compass");}}
  void Cleanup(){
+  DaydiceIntegration.DetachRewards(pets);
   if(bertReaction!=null){bertReaction.Dispose();bertReaction=null;}
-  if(closing)return;closing=true;timer.Stop();if(petShop!=null){petShop.Dispose();petShop=null;}if(groupEditor!=null){groupEditor.Dispose();groupEditor=null;editingGroup=null;}background.Dispose();Native.UnregisterHotKey(Handle,1);
+  if(closing)return;closing=true;timer.Stop();if(searchWindow!=null){searchWindow.Dispose();searchWindow=null;}if(quickSitesEditor!=null){quickSitesEditor.Dispose();quickSitesEditor=null;}if(petShop!=null){petShop.Dispose();petShop=null;}if(groupEditor!=null){groupEditor.Dispose();groupEditor=null;editingGroup=null;}background.Dispose();Native.UnregisterHotKey(Handle,1);
   if(moveHook!=IntPtr.Zero){Native.UnhookWinEvent(moveHook);moveHook=IntPtr.Zero;}
   if(ready)SavePetProgress();
   if(registered){Native.RemoveBar(Handle);registered=false;}session.Dispose();
@@ -1153,7 +1201,7 @@ sealed class SetupWindow:Form {
  Bar bar;bool shuttingDown;Edge chosen=Edge.Left;
  readonly CheckBox keepSetupOpen=new CheckBox();readonly Button hideSetup=new SetupHideButton();
  public SetupWindow(){Icon=AppIdentity.Icon;
-  SuspendLayout();Text=Caption;ClientSize=new Size(700,600);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
+  SuspendLayout();Text=Caption;ClientSize=new Size(700,650);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(28,30,36);ForeColor=Color.FromArgb(238,242,248);Font=new Font("Segoe UI",10);
   Controls.Add(new Label{Text="Make this your taskbar.",Location=new Point(28,25),Size=new Size(640,48),Font=new Font("Segoe UI",24)});
   Controls.Add(new Label{Text="Choose an edge, then Continue to apply your working replacement.",Location=new Point(30,82),Size=new Size(640,30)});
@@ -1175,6 +1223,8 @@ sealed class SetupWindow:Form {
   restore.Click+=delegate{shuttingDown=true;if(bar!=null&&!bar.IsDisposed)bar.Close();Close();};Controls.Add(restore);
   keepSetupOpen.Text="Keep this window open after applying";keepSetupOpen.SetBounds(30,540,375,32);string setupPreference=Path.Combine(RecoveryRecord.Folder,"keep-setup-open.txt");keepSetupOpen.Checked=File.Exists(setupPreference)&&File.ReadAllText(setupPreference).Trim()=="true";Controls.Add(keepSetupOpen);
   hideSetup.Text="Hide setup — keep taskbar";hideSetup.SetBounds(415,535,255,40);hideSetup.FlatStyle=FlatStyle.Flat;hideSetup.BackColor=Color.FromArgb(34,41,52);hideSetup.ForeColor=Color.FromArgb(238,244,251);hideSetup.Click+=delegate{Hide();};Controls.Add(hideSetup);
+  var daydice=new Button{Text="Daydice reminders",Location=new Point(30,590),Size=new Size(640,36),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(75,43,105),ForeColor=Color.FromArgb(250,237,255),AccessibleName="Open built-in Daydice reminders"};
+  daydice.Click+=delegate{DaydiceIntegration.Open();};Controls.Add(daydice);
   choices[(int)chosen].Checked=true;RefreshStatus();
   AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ResumeLayout(true);
  }
@@ -1237,24 +1287,25 @@ static class Program {
     if(!owns){
  IntPtr existing=Native.FindWindow(null,SetupWindow.Caption);
  if(existing!=IntPtr.Zero){Native.PostMessage(existing,SetupWindow.ShowMessage,IntPtr.Zero,IntPtr.Zero);return 0;}
- MessageBox.Show("The replacement is already running. Use its position menu or Restore button.","Taskbar Compass");return 2;
+ PopupMessage.Show("The replacement is already running. Use its position menu or Restore button.","Taskbar Compass");return 2;
 }
 if(args.Length==0){
  // Start quiet (no setup pop-up) when an edge has already been chosen and saved. See SetupWindow.
  string savedEdgeFile=Path.Combine(RecoveryRecord.Folder,"edge.txt");Edge savedEdge;
  bool quiet=File.Exists(savedEdgeFile)&&Enum.TryParse<Edge>(File.ReadAllText(savedEdgeFile).Trim(),out savedEdge)&&Enum.IsDefined(typeof(Edge),savedEdge);
- Application.Run(new SetupWindow(quiet));return 0;
+ DaydiceIntegration.StartSafely();try{Application.Run(new SetupWindow(quiet));}finally{DaydiceIntegration.Stop();}return 0;
 }
     using(Bar b=new Bar()){
      if(args.Length>0&&args[0].StartsWith("--validation-"))ConfigureValidation(b,args[0].EndsWith("crash"),args[0].EndsWith("hang"));
-     Application.Run(b);return b.Failure==null?0:1;
+     bool validation=args.Any(a=>a.StartsWith("--validation-"));if(!validation)DaydiceIntegration.StartSafely();
+     try{Application.Run(b);}finally{if(!validation)DaydiceIntegration.Stop();}return b.Failure==null?0:1;
     }
    }
   }catch(Exception ex){
    DiagnosticLog.Write("Fatal UI/startup exception: "+ex);
    try{if(File.Exists(RecoveryRecord.FileName)){RecoveryRecord r=RecoveryRecord.Load();r.Restore();r.Clear();}}catch{}
    if(args.Length>0&&args[0]=="--validate-live")File.AppendAllText(LogPath,"FAIL: "+ex+"\r\n");
-   else MessageBox.Show("Taskbar Compass stopped.\n"+ex.Message,"Taskbar Compass");return 1;
+   else PopupMessage.Show("Taskbar Compass stopped.\n"+ex.Message,"Taskbar Compass");return 1;
   }finally{DiagnosticLog.Write("Process main returning.");}
  }
  static void ConfigureValidation(Bar b,bool crash,bool hang){
@@ -1311,26 +1362,3 @@ if(args.Length==0){
  }
 }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
